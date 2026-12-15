@@ -795,6 +795,11 @@ impl<'a, 'tcx> MirVisitor<'tcx> for MirUsedCollector<'a, 'tcx> {
                     bug!()
                 }
             }
+            mir::Rvalue::Measured(ref query) => {
+                let query = self.monomorphize(**query);
+                let key = query.resolve(self.tcx, ty::TypingEnv::fully_monomorphized(), span);
+                visit_instance_use(self.tcx, key.target, true, span, self.used_items);
+            }
             mir::Rvalue::ThreadLocalRef(def_id) => {
                 assert!(self.tcx.is_thread_local_static(def_id));
                 let instance = Instance::mono(self.tcx, def_id);

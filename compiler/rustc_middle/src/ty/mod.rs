@@ -212,7 +212,6 @@ pub struct PerOwnerResolverData<'tcx> {
     /// Resolutions for labels.
     /// Maps from NodeId of the break/continue expression to the NodeId of their corresponding blocks or loops.
     pub label_res_map: NodeMap<ast::NodeId> = Default::default(),
-    pub measurements: UnordMap<ast::AttrId, (DefId, Option<Ident>)> = Default::default(),
     /// Resolutions for lifetimes.
     pub lifetimes_res_map: NodeMap<LifetimeRes> = Default::default(),
 
@@ -1991,24 +1990,6 @@ impl<'tcx> TyCtxt<'tcx> {
         );
 
         body
-    }
-
-    pub fn measurement_provider(
-        self,
-        path: DefId,
-    ) -> Result<Option<DefId>, normalize_erasing_regions::NormalizationError<'tcx>> {
-        let args = GenericArgs::for_item(self, path, |param, args| {
-            match param.default_value(self) {
-                Some(value) => value.instantiate(self, args).skip_norm_wip(),
-                None => self.mk_param_from_def(param),
-            }
-        });
-        let ty = self.try_normalize_erasing_regions(
-            TypingEnv::non_body_analysis(self, path),
-            self.type_of(path).instantiate(self, args),
-        )?;
-        let ty::Adt(adt, _) = *ty.kind() else { return Ok(None) };
-        Ok(find_attr!(self, adt.did(), Measurement).then_some(adt.did()))
     }
 
     /// Gets all attributes with the given name.

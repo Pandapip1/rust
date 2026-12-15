@@ -100,3 +100,21 @@ impl Measurement for BeforeSelection {
         inspect(region)
     }
 }
+
+#[measurement]
+pub struct Scaled<T, const N: usize>(std::marker::PhantomData<T>);
+
+impl<T, const N: usize> Measurement for Scaled<T, N> {
+    type Stage = MachineCode;
+    type Result = usize;
+
+    fn measure(region: ObjectRegion) -> Value {
+        let mut bytes = 0_u128;
+        for copy in region.copies() {
+            for block in copy.blocks() {
+                bytes += block.bytes().len() as u128;
+            }
+        }
+        Value::Scalar(bytes * N as u128)
+    }
+}

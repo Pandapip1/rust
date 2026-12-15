@@ -930,7 +930,8 @@ pub fn walk_expr<'v, V: Visitor<'v>>(visitor: &mut V, expression: &'v Expr<'v>) 
         ExprKind::InlineAsm(ref asm) => {
             try_visit!(visitor.visit_inline_asm(asm, *hir_id));
         }
-        ExprKind::Measured(provider, target, region) => {
+        ExprKind::MeasurementRegion(provider, target, region)
+        | ExprKind::Measured(provider, target, region) => {
             try_visit!(visitor.visit_ty_unambig(provider));
             try_visit!(visitor.visit_expr(target));
             if let Some(ident) = region {

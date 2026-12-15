@@ -464,6 +464,7 @@ impl<'tcx, Cx: TypeInformationCtxt<'tcx>, D: Delegate<'tcx>> ExprUseVisitor<'tcx
                 }
             }
 
+            hir::ExprKind::MeasurementRegion(_, body, _) => self.consume_expr(body)?,
             hir::ExprKind::Array(exprs) => {
                 self.consume_exprs(exprs)?;
             }
@@ -1393,6 +1394,7 @@ impl<'tcx, Cx: TypeInformationCtxt<'tcx>, D: Delegate<'tcx>> ExprUseVisitor<'tcx
             | hir::ExprKind::Struct(..)
             | hir::ExprKind::Repeat(..)
             | hir::ExprKind::InlineAsm(..)
+            | hir::ExprKind::MeasurementRegion(..)
             | hir::ExprKind::Measured(..)
             | hir::ExprKind::OffsetOf(..)
             | hir::ExprKind::UnsafeBinderCast(UnsafeBinderCastKind::Wrap, ..)

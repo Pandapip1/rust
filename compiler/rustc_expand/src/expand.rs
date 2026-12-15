@@ -2466,6 +2466,21 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
 }
 
 impl<'a, 'b> MutVisitor for InvocationCollector<'a, 'b> {
+    fn visit_attribute(&mut self, attr: &mut ast::Attribute) {
+        if attr.has_name(sym::measure) && attr.measurement().is_none() {
+            match validate_attr::parse_measure(&self.cx.sess.psess, attr) {
+                Ok(measurement) => {
+                    let AttrKind::Normal(normal) = &mut attr.kind else { unreachable!() };
+                    normal.measurement = Some(Box::new(measurement));
+                }
+                Err(error) => {
+                    error.emit();
+                }
+            }
+        }
+        walk_attribute(self, attr);
+    }
+
     fn flat_map_item(&mut self, node: Box<ast::Item>) -> SmallVec<[Box<ast::Item>; 1]> {
         self.flat_map_node(node)
     }

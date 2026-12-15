@@ -218,7 +218,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
             &extra_hir_attributes,
         );
 
-        let kind = self.lower_item_kind(i.span, i.id, hir_id, attrs, vis_span, &i.kind);
+        let kind = self.lower_item_kind(i.span, i.id, hir_id, attrs, vis_span, &i.kind, &i.attrs);
         let item = hir::Item {
             owner_id,
             kind,
@@ -237,6 +237,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
         attrs: &'hir [hir::Attribute],
         vis_span: Span,
         i: &ItemKind,
+        source_attrs: &[Attribute],
     ) -> hir::ItemKind<'hir> {
         match i {
             ItemKind::ExternCrate(orig_name, ident) => {
@@ -327,6 +328,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
                         coroutine_kind,
                         body.as_deref(),
                         attrs,
+                        source_attrs,
                         contract.as_deref(),
                     );
 
@@ -997,6 +999,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
                     sig.header.coroutine_kind,
                     Some(body),
                     attrs,
+                    &i.attrs,
                     contract.as_deref(),
                 );
                 let (generics, sig) = self.lower_method_sig(
@@ -1213,6 +1216,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
                     sig.header.coroutine_kind,
                     body.as_deref(),
                     attrs,
+                    &i.attrs,
                     contract.as_deref(),
                 );
                 let (generics, sig) = self.lower_method_sig(
@@ -1375,15 +1379,6 @@ impl<'hir> LoweringContext<'_, 'hir> {
         })
     }
 
-    fn lower_fn_body_block(
-        &mut self,
-        decl: &FnDecl,
-        body: &Block,
-        contract: Option<&FnContract>,
-    ) -> hir::BodyId {
-        self.lower_fn_body(decl, contract, |this| this.lower_block_expr(body))
-    }
-
     pub(super) fn lower_const_body(&mut self, span: Span, expr: Option<&Expr>) -> hir::BodyId {
         self.lower_body(|this| {
             (
@@ -1407,6 +1402,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
         coroutine_kind: Option<CoroutineKind>,
         body: Option<&Block>,
         attrs: &'hir [hir::Attribute],
+        source_attrs: &[Attribute],
         contract: Option<&FnContract>,
     ) -> hir::BodyId {
         let Some(body) = body else {
@@ -1438,7 +1434,10 @@ impl<'hir> LoweringContext<'_, 'hir> {
         };
         let Some(coroutine_kind) = coroutine_kind else {
             // Typical case: not a coroutine.
-            return self.lower_fn_body_block(decl, body, contract);
+            return self.lower_fn_body(decl, contract, |this| {
+                let body = this.lower_block_expr(body);
+                this.lower_measurements(source_attrs, body)
+            });
         };
         // FIXME(contracts): Support contracts on async fn.
         self.lower_body(|this| {
@@ -1455,7 +1454,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
             let hir_id = expr.hir_id;
             this.maybe_forward_track_caller(body.span, fn_id, hir_id);
 
-            (parameters, expr)
+            (parameters, this.lower_measurements(source_attrs, expr))
         })
     }
 
