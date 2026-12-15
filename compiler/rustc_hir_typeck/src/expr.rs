@@ -222,6 +222,12 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         expected: Expectation<'tcx>,
         call_expr_and_args: Option<(&'tcx hir::Expr<'tcx>, &'tcx [hir::Expr<'tcx>])>,
     ) -> Ty<'tcx> {
+        if let ExprKind::MeasurementRegion(provider, body, _) = expr.kind {
+            self.check_measurement_provider(provider);
+            let ty = self.check_expr_with_expectation_and_args(body, expected, call_expr_and_args);
+            self.write_ty(expr.hir_id, ty);
+            return ty;
+        }
         if self.tcx().sess.verbose_internals() {
             // make this code only run with -Zverbose-internals because it is probably slow
             if let Ok(lint_str) = self.tcx.sess.source_map().span_to_snippet(expr.span) {
@@ -348,10 +354,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
                 self.deferred_asm_checks.borrow_mut().push((asm, expr.hir_id));
                 self.check_expr_asm(asm, expr.span)
             }
-            ExprKind::MeasurementRegion(provider, body, _) => {
-                self.check_measurement_provider(provider);
-                self.check_expr_with_expectation(body, expected)
-            }
+            ExprKind::MeasurementRegion(..) => unreachable!(),
             ExprKind::Measured(provider, target, _) => self.check_expr_measured(provider, target),
             ExprKind::OffsetOf(container, fields) => {
                 self.check_expr_offset_of(container, fields, expr)
