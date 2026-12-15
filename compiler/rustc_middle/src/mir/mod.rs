@@ -209,6 +209,21 @@ pub struct MeasurementKey<'tcx> {
     pub region: Option<(Symbol, rustc_span::SyntaxContext)>,
 }
 
+impl<'tcx> Measurement<'tcx> {
+    pub fn resolve(
+        self,
+        tcx: TyCtxt<'tcx>,
+        env: TypingEnv<'tcx>,
+        span: Span,
+    ) -> MeasurementKey<'tcx> {
+        let ty::FnDef(def_id, args) = *self.target.kind() else {
+            crate::span_bug!(span, "expected a measured function item, found {}", self.target);
+        };
+        let instance = Instance::expect_resolve(tcx, env, def_id, args, span);
+        MeasurementKey::new(self.provider, instance, self.region)
+    }
+}
+
 impl<'tcx> MeasurementKey<'tcx> {
     pub fn new(provider: Ty<'tcx>, target: Instance<'tcx>, region: Option<Ident>) -> Self {
         Self { provider, target, region: region.map(|id| (id.name, id.span.ctxt())) }
