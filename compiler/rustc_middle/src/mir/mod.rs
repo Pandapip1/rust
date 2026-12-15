@@ -44,6 +44,7 @@ mod generic_graph;
 pub mod generic_graphviz;
 pub mod graphviz;
 pub mod interpret;
+pub mod measurement;
 pub mod pretty;
 mod query;
 mod statement;
