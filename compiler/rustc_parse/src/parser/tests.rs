@@ -2256,6 +2256,10 @@ fn measured_paths() {
         let ast::ExprKind::Path(None, target) = &target.kind else { panic!() };
         assert!(target.segments[0].args.is_some());
 
+        let expr = string_to_expr("builtin # measured(Size<Vec<T>, 4>, fold::<T>)".into());
+        let ast::ExprKind::Measured(provider, _, _) = &expr.kind else { panic!() };
+        let ast::TyKind::Path(None, provider) = &provider.kind else { panic!() };
+        assert!(provider.segments[0].args.is_some());
         let expr = string_to_expr("builtin # measured(Size, <T as Map>::fold, scan,)".into());
         let ast::ExprKind::Measured(_, target, Some(region)) = &expr.kind else { panic!() };
         assert_matches!(target.kind, ast::ExprKind::Path(Some(_), _));

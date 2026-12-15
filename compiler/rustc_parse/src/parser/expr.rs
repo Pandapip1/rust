@@ -2089,8 +2089,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse_expr_measured(&mut self, lo: Span) -> PResult<'a, Box<Expr>> {
-        let path = self.parse_path(PathStyle::Mod)?;
-        let provider = self.mk_ty(path.span, TyKind::Path(None, path));
+        let provider = self.parse_ty()?;
         self.expect(exp!(Comma))?;
         let start = self.token.span;
         let (qself, path) = if self.eat_lt() {

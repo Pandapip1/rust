@@ -131,6 +131,32 @@ impl<'tcx> ThirBuildCx<'tcx> {
         let ty = expr.ty;
         let value = self.thir.exprs.push(expr);
 
+        match hir_expr.kind {
+            hir::ExprKind::MeasurementRegion(provider, _, None) => {
+                let marker = MeasurementAttr::Function {
+                    provider: self.typeck_results.node_type(provider.hir_id),
+                    span: provider.span,
+                };
+                self.thir.measurements.insert(value, marker);
+            }
+            hir::ExprKind::Loop(..) => {
+                let mut providers = ThinVec::new();
+                for (_, node) in self.tcx.hir_parent_iter(hir_expr.hir_id) {
+                    let hir::Node::Expr(parent) = node else { break };
+                    let hir::ExprKind::MeasurementRegion(provider, _, Some(name)) = parent.kind else {
+                        break;
+                    };
+                    providers.push(mir::LoopMeasurement {
+                        provider: self.typeck_results.node_type(provider.hir_id),
+                        name,
+                        span: provider.span,
+                    });
+                }
+                self.thir.measurements.insert(value, MeasurementAttr::Loop(providers));
+            }
+            _ => {}
+        }
+
         if !attrs.is_empty() {
             self.thir.attributes.insert(value, attrs);
         }
@@ -876,6 +902,9 @@ impl<'tcx> ThirBuildCx<'tcx> {
                 line_spans: asm.line_spans,
             })),
 
+            hir::ExprKind::MeasurementRegion(_, body, _) => {
+                ExprKind::Use { source: self.mirror_expr(body) }
+            }
             hir::ExprKind::Measured(provider, target, region) => {
                 ExprKind::Measured(Box::new(mir::Measurement {
                     provider: self.typeck_results.node_type(provider.hir_id),

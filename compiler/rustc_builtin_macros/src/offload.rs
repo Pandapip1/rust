@@ -165,7 +165,7 @@ pub(crate) fn expand_kernel(
         args: ast::AttrArgs::Delimited(never_arg),
         span: DUMMY_SP,
     };
-    let inline_never_attr = Box::new(ast::NormalAttr { item: inline_item, tokens: None });
+    let inline_never_attr = Box::new(ast::NormalAttr { item: inline_item, tokens: None, measurement: None });
 
     let new_id = ecx.sess.psess.attr_id_generator.mk_attr_id();
     let inline_never = outer_normal_attr(&inline_never_attr, new_id, span);

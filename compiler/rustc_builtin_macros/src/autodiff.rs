@@ -364,7 +364,7 @@ mod llvm_enzyme {
             args: ast::AttrArgs::Delimited(never_arg),
             span: DUMMY_SP,
         };
-        let inline_never_attr = Box::new(ast::NormalAttr { item: inline_item, tokens: None });
+        let inline_never_attr = Box::new(ast::NormalAttr { item: inline_item, tokens: None, measurement: None });
         let new_id = ecx.sess.psess.attr_id_generator.mk_attr_id();
         let attr = outer_normal_attr(&rustc_ad_attr, new_id, span);
         let new_id = ecx.sess.psess.attr_id_generator.mk_attr_id();

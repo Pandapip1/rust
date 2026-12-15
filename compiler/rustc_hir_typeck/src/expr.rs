@@ -348,6 +348,10 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
                 self.deferred_asm_checks.borrow_mut().push((asm, expr.hir_id));
                 self.check_expr_asm(asm, expr.span)
             }
+            ExprKind::MeasurementRegion(provider, body, _) => {
+                self.check_measurement_provider(provider);
+                self.check_expr_with_expectation(body, expected)
+            }
             ExprKind::Measured(provider, target, _) => self.check_expr_measured(provider, target),
             ExprKind::OffsetOf(container, fields) => {
                 self.check_expr_offset_of(container, fields, expr)
@@ -3799,6 +3803,21 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         if diverge { self.tcx.types.never } else { self.tcx.types.unit }
     }
 
+    fn check_measurement_provider(&self, provider: &'tcx hir::Ty<'tcx>) -> Ty<'tcx> {
+        let tcx = self.tcx;
+        let provider_ty = self.lower_ty(provider).normalized;
+        if provider_ty.references_error() {
+            return provider_ty;
+        }
+        if !matches!(provider_ty.kind(), ty::Adt(adt, _) if find_attr!(tcx, adt.did(), Measurement)) {
+            let error = self.dcx().span_err(provider.span, "expected a measurement provider");
+            return Ty::new_error(tcx, error);
+        }
+        let measurement = tcx.require_lang_item(LangItem::Measurement, provider.span);
+        self.require_type_meets(provider_ty, provider.span, ObligationCauseCode::Misc, measurement);
+        provider_ty
+    }
+
     fn check_expr_measured(
         &self,
         provider: &'tcx hir::Ty<'tcx>,
@@ -3806,7 +3825,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
     ) -> Ty<'tcx> {
         let tcx = self.tcx;
         let target_ty = self.check_expr(target);
-        let provider_ty = self.lower_ty(provider).normalized;
+        let provider_ty = self.check_measurement_provider(provider);
         if target_ty.references_error() {
             return target_ty;
         }
@@ -3820,12 +3839,6 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         if provider_ty.references_error() {
             return provider_ty;
         }
-        if !matches!(provider_ty.kind(), ty::Adt(adt, _) if find_attr!(tcx, adt.did(), Measurement)) {
-            let error = self.dcx().span_err(provider.span, "expected a measurement provider");
-            return Ty::new_error(tcx, error);
-        }
-        let measurement = tcx.require_lang_item(LangItem::Measurement, provider.span);
-        self.require_type_meets(provider_ty, provider.span, ObligationCauseCode::Misc, measurement);
         let result = tcx.require_lang_item(LangItem::MeasurementResult, provider.span);
         self.normalize(
             provider.span,

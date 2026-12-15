@@ -41,6 +41,12 @@ use crate::ty::{
 
 pub mod visit;
 
+#[derive(Clone, Debug, StableHash)]
+pub enum MeasurementAttr<'tcx> {
+    Function { provider: Ty<'tcx>, span: Span },
+    Loop(ThinVec<mir::LoopMeasurement<'tcx>>),
+}
+
 macro_rules! thir_with_elements {
     (
         $($name:ident: $id:ty => $value:ty => $format:literal,)*
@@ -63,6 +69,7 @@ macro_rules! thir_with_elements {
         pub struct Thir<'tcx> {
             pub body_type: BodyTy<'tcx>,
             pub attributes: FxIndexMap<ExprId, ThinVec<AttributeKind>>,
+            pub measurements: FxIndexMap<ExprId, MeasurementAttr<'tcx>>,
             $(
                 pub $name: IndexVec<$id, $value>,
             )*
@@ -73,6 +80,7 @@ macro_rules! thir_with_elements {
                 Thir {
                     body_type,
                     attributes: FxIndexMap::default(),
+                    measurements: FxIndexMap::default(),
                     $(
                         $name: IndexVec::new(),
                     )*

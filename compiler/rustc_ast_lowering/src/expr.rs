@@ -160,6 +160,24 @@ impl<'hir> LoweringContext<'_, 'hir> {
         self.arena.alloc(self.lower_expr_mut(e))
     }
 
+    pub(super) fn lower_measurements(
+        &mut self,
+        attrs: &[Attribute],
+        mut body: hir::Expr<'hir>,
+    ) -> hir::Expr<'hir> {
+        for measurement in attrs.iter().rev().filter_map(Attribute::measurement) {
+            let provider = self.lower_ty_alloc(
+                &measurement.provider,
+                ImplTraitContext::Disallowed(ImplTraitPosition::Path),
+            );
+            let region = measurement.region.map(|name| self.lower_ident(name));
+            let span = body.span;
+            let body_ref = self.arena.alloc(body);
+            body = self.expr(span, hir::ExprKind::MeasurementRegion(provider, body_ref, region));
+        }
+        body
+    }
+
     pub(super) fn lower_expr_mut(&mut self, e: &Expr) -> hir::Expr<'hir> {
         let mut span = self.lower_span(e.span);
         match &e.kind {
@@ -490,7 +508,12 @@ impl<'hir> LoweringContext<'_, 'hir> {
             }
         };
 
-        hir::Expr { hir_id: expr_hir_id, kind, span }
+        let body = hir::Expr { hir_id: expr_hir_id, kind, span };
+        if matches!(e.kind, ExprKind::Loop(..) | ExprKind::While(..)) {
+            self.lower_measurements(&e.attrs, body)
+        } else {
+            body
+        }
     }
 
     pub(crate) fn lower_const_block(&mut self, c: &AnonConst) -> hir::ConstBlock {
@@ -1804,7 +1827,8 @@ impl<'hir> LoweringContext<'_, 'hir> {
             hir::LoopSource::ForLoop,
             self.lower_span(for_span.with_hi(head.span.hi())),
         );
-        let loop_expr = self.arena.alloc(hir::Expr { hir_id: loop_hir_id, kind, span: for_span });
+        let body = hir::Expr { hir_id: loop_hir_id, kind, span: for_span };
+        let loop_expr = self.arena.alloc(self.lower_measurements(&e.attrs, body));
 
         // `mut iter => { ... }`
         let iter_arm = self.arm(iter_pat, loop_expr, for_span);

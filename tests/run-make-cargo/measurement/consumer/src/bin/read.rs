@@ -4,12 +4,16 @@ type Bytes = metrics::Size;
 
 #[inline(never)]
 #[measure(Bytes)]
+#[measure(metrics::Scaled<T, 2>)]
+#[measure(metrics::Scaled<T, 3>)]
 #[measure(metrics::Optimized)]
 #[measure(metrics::BeforeSelection)]
 fn fold<T: Copy + Into<u64>>(input: &[T]) -> u64 {
     let mut sum = 0;
     #[measure(metrics::Size, name = scan)]
     #[measure(metrics::Blocks, name = scan)]
+    #[measure(metrics::Scaled<u8, 2>, name = scan)]
+    #[measure(metrics::Scaled<u16, 2>, name = scan)]
     for &value in input {
         sum += black_box(value.into());
     }
@@ -34,7 +38,35 @@ type Costs = (u64, u64, u64, i128);
 const OPTIMIZED: Costs = measured!(metrics::Optimized, fold::<u32>);
 const BEFORE_SELECTION: Costs = measured!(metrics::BeforeSelection, fold::<u32>);
 
+#[measure(metrics::Scaled<T, 2>)]
+#[measure(metrics::Scaled<U, 2>)]
+fn distinct<T, U>() -> usize {
+    std::mem::size_of::<(T, U)>()
+}
+
+#[inline(never)]
+#[measure(metrics::Size)]
+fn referenced<T>() -> usize {
+    std::mem::size_of::<T>()
+}
+
+#[inline(never)]
+fn eliminated(value: bool) -> bool {
+    if false {
+        #[measure(metrics::Blocks, name = gone)]
+        while std::hint::black_box(value) {}
+    }
+    value
+}
+
 fn main() {
+    assert_eq!(distinct::<u8, u16>(), std::mem::size_of::<(u8, u16)>());
+    black_box(measured!(metrics::Size, referenced::<u16>));
+    if false {
+        black_box(measured!(metrics::Size, referenced::<u64>));
+    }
+    assert!(eliminated(black_box(true)));
+    assert_eq!(measured!(metrics::Blocks, eliminated, gone), 0);
     for (instructions, available, unavailable, _) in [OPTIMIZED, BEFORE_SELECTION] {
         assert!(instructions > 0);
         assert!(available > 0);
@@ -48,6 +80,12 @@ fn main() {
     assert_eq!(runtime(), LOOP_SIZE);
     assert!(LOOP_SIZE > 0);
     assert!(FUNCTION_SIZE >= LOOP_SIZE);
+    type Double<T> = metrics::Scaled<T, 2>;
+    const DOUBLE: usize = measured!(Double<u32>, fold::<u32>);
+    assert_eq!(DOUBLE, FUNCTION_SIZE * 2);
+    assert_eq!(measured!(metrics::Scaled<u32, 3>, fold::<u32>), FUNCTION_SIZE * 3);
+    assert_eq!(measured!(Double<u8>, fold::<u32>, scan), LOOP_SIZE * 2);
+    assert_eq!(measured!(Double<u16>, fold::<u32>, scan), LOOP_SIZE * 2);
     assert!(BLOCKS > 0);
     assert!(measured!(Bytes, fold::<u8>, scan) > 0);
     assert!(self_read(black_box(10)) > 10);

@@ -1744,6 +1744,16 @@ impl<'a> State<'a> {
                 self.word(format!("{}!", asm.asm_macro.macro_name()));
                 self.print_inline_asm(asm);
             }
+            hir::ExprKind::MeasurementRegion(provider, body, region) => {
+                self.word("#[measure(");
+                self.print_type(provider);
+                if let Some(ident) = region {
+                    self.word(", name = ");
+                    self.print_ident(ident);
+                }
+                self.word_space(")]");
+                self.print_expr(body);
+            }
             hir::ExprKind::Measured(provider, target, region) => {
                 self.word("measured!(");
                 self.print_type(provider);

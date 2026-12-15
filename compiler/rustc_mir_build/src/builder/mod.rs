@@ -197,7 +197,7 @@ struct Builder<'a, 'tcx> {
     /// The vector of all scopes that we have created thus far;
     /// we track this for debuginfo later.
     source_scopes: IndexVec<SourceScope, SourceScopeData<'tcx>>,
-    measurement_regions: ThinVec<MeasurementRegion>,
+    measurement_regions: ThinVec<MeasurementRegion<'tcx>>,
     source_scope: SourceScope,
 
     /// The guard-context: each time we build the guard expression for
@@ -808,11 +808,6 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         assert_eq!(builder.cfg.start_new_block(), START_BLOCK);
         assert_eq!(builder.new_source_scope(span, lint_level), OUTERMOST_SOURCE_SCOPE);
         builder.source_scopes[OUTERMOST_SOURCE_SCOPE].parent_scope = None;
-        for attr in tcx.hir_attrs(hir_id) {
-            if let hir::Attribute::Parsed(kind) = attr {
-                builder.record_measurement(kind, OUTERMOST_SOURCE_SCOPE);
-            }
-        }
 
         builder
     }
@@ -836,14 +831,6 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
 
         let writer = pretty::MirWriter::new(self.tcx);
         writer.write_mir_fn(&body, &mut std::io::stdout()).unwrap();
-    }
-
-    fn record_measurement(&mut self, kind: &hir::attrs::AttributeKind, scope: SourceScope) {
-        if let hir::attrs::AttributeKind::Measure { provider, region, span } = *kind
-            && let Ok(Some(provider)) = self.tcx.measurement_provider(provider)
-        {
-            self.measurement_regions.push(MeasurementRegion { scope, provider, region, span });
-        }
     }
 
     fn finish(self) -> Body<'tcx> {
