@@ -87,6 +87,7 @@ where
             Rvalue::Cast(..)
             | Rvalue::Ref(_, BorrowKind::Fake(_), _)
             | Rvalue::Use(..)
+            | Rvalue::Measured(_)
             | Rvalue::ThreadLocalRef(..)
             | Rvalue::Repeat(..)
             | Rvalue::BinaryOp(..)

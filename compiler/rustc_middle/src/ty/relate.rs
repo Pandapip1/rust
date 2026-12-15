@@ -124,6 +124,7 @@ impl<'tcx> Relate<TyCtxt<'tcx>> for ty::Expr<'tcx> {
             (ty::ExprKind::Binop(a_binop), ty::ExprKind::Binop(b_binop)) if a_binop == b_binop => {}
             (ty::ExprKind::UnOp(a_unop), ty::ExprKind::UnOp(b_unop)) if a_unop == b_unop => {}
             (ty::ExprKind::FunctionCall, ty::ExprKind::FunctionCall) => {}
+            (ty::ExprKind::Measured(a), ty::ExprKind::Measured(b)) if a == b => {}
             (ty::ExprKind::Cast(a_kind), ty::ExprKind::Cast(b_kind)) if a_kind == b_kind => {}
             _ => return Err(TypeError::Mismatch),
         }

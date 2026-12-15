@@ -13,6 +13,7 @@ pub enum ExprKind {
     Binop(mir::BinOp),
     UnOp(mir::UnOp),
     FunctionCall,
+    Measured(Option<rustc_span::Ident>),
     Cast(CastKind),
 }
 #[derive(Copy, Clone, Eq, PartialEq, Hash)]
@@ -71,6 +72,26 @@ impl<'tcx> Expr<'tcx> {
         match self.args().as_slice() {
             [ty, ct] => (ty.expect_ty(), ct.expect_const()),
             _ => bug!("Invalid args for `UnOp` expr {self:?}"),
+        }
+    }
+
+    pub fn new_measurement(tcx: TyCtxt<'tcx>, query: mir::Measurement<'tcx>) -> Self {
+        let args = tcx.mk_args_from_iter::<_, ty::GenericArg<'tcx>>(
+            [query.provider.into(), query.target.into(), query.result.into()].into_iter(),
+        );
+        Self { kind: ExprKind::Measured(query.region), args }
+    }
+
+    pub fn measurement_args(self) -> mir::Measurement<'tcx> {
+        let ExprKind::Measured(region) = self.kind else { bug!("expected measured expression") };
+        let [provider, target, result] = self.args().as_slice() else {
+            bug!("invalid args for measured expression")
+        };
+        mir::Measurement {
+            provider: provider.expect_ty(),
+            target: target.expect_ty(),
+            result: result.expect_ty(),
+            region,
         }
     }
 

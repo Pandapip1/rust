@@ -1582,7 +1582,7 @@ impl<'a, 'tcx> MirBorrowckCtxt<'a, '_, 'tcx> {
                 );
             }
 
-            Rvalue::ThreadLocalRef(_) => {}
+            Rvalue::Measured(_) | Rvalue::ThreadLocalRef(_) => {}
 
             Rvalue::Use(operand, _)
             | Rvalue::Repeat(operand, _)

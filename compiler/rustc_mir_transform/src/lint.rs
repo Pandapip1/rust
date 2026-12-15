@@ -92,7 +92,8 @@ impl<'a, 'tcx> Visitor<'tcx> for Lint<'a, 'tcx> {
                     | Rvalue::Aggregate(..)
                     | Rvalue::Cast(..)
                     | Rvalue::WrapUnsafeBinder(..) => true,
-                    Rvalue::ThreadLocalRef(..)
+                    Rvalue::Measured(_)
+                    | Rvalue::ThreadLocalRef(..)
                     | Rvalue::UnaryOp(..)
                     | Rvalue::BinaryOp(..)
                     | Rvalue::Ref(..)

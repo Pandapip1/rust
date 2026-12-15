@@ -1331,7 +1331,7 @@ pub struct ConstOperand<'tcx> {
 ///////////////////////////////////////////////////////////////////////////
 // Rvalues
 
-#[derive(Clone, Debug, TyEncodable, TyDecodable, StableHash, PartialEq, TypeFoldable, TypeVisitable)]
+#[derive(Clone, Copy, Debug, TyEncodable, TyDecodable, StableHash, PartialEq, TypeFoldable, TypeVisitable)]
 pub struct Measurement<'tcx> {
     pub provider: Ty<'tcx>,
     pub target: Ty<'tcx>,
