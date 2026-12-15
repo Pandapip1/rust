@@ -1168,6 +1168,8 @@ pub enum AttributeKind {
     /// Represents [`#[may_dangle]`](https://std-dev-guide.rust-lang.org/tricky/may-dangle.html).
     MayDangle(Span),
 
+    Measurement,
+
     /// Represents `#[move_size_limit]`
     MoveSizeLimit {
         limit: Limit,

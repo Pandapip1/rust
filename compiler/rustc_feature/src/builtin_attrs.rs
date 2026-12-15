@@ -97,6 +97,7 @@ pub static BUILTIN_ATTRIBUTES: &[Symbol] = &[
     sym::proc_macro,
     sym::proc_macro_derive,
     sym::proc_macro_attribute,
+    sym::measurement,
 
     // Lints:
     sym::warn,

@@ -275,6 +275,7 @@ attribute_parsers!(
         Single<WithoutArgs<MacroEscapeParser>>,
         Single<WithoutArgs<MarkerParser>>,
         Single<WithoutArgs<MayDangleParser>>,
+        Single<WithoutArgs<MeasurementParser>>,
         Single<WithoutArgs<NeedsAllocatorParser>>,
         Single<WithoutArgs<NeedsPanicRuntimeParser>>,
         Single<WithoutArgs<NoBuiltinsParser>>,
