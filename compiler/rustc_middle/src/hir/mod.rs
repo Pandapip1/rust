@@ -247,7 +247,9 @@ impl<'tcx> TyCtxt<'tcx> {
 
                     // Place-preserving expressions only constitute reads if their
                     // parent expression constitutes a read.
-                    ExprKind::Type(..) | ExprKind::UnsafeBinderCast(..) => {
+                    ExprKind::MeasurementRegion(..)
+                    | ExprKind::Type(..)
+                    | ExprKind::UnsafeBinderCast(..) => {
                         self.expr_guaranteed_to_constitute_read_for_never(parent_expr)
                     }
 
@@ -271,6 +273,7 @@ impl<'tcx> TyCtxt<'tcx> {
                     ExprKind::Array(_)
                     | ExprKind::Call(_, _)
                     | ExprKind::Use(_, _)
+                    | ExprKind::Measured(..)
                     | ExprKind::MethodCall(_, _, _, _)
                     | ExprKind::Tup(_)
                     | ExprKind::Binary(_, _, _)

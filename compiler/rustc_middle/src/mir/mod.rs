@@ -209,6 +209,21 @@ pub struct MeasurementKey<'tcx> {
     pub region: Option<(Symbol, rustc_span::SyntaxContext)>,
 }
 
+impl<'tcx> Measurement<'tcx> {
+    pub fn resolve(
+        self,
+        tcx: TyCtxt<'tcx>,
+        env: TypingEnv<'tcx>,
+        span: Span,
+    ) -> MeasurementKey<'tcx> {
+        let ty::FnDef(def_id, args) = *self.target.kind() else {
+            crate::span_bug!(span, "expected a measured function item, found {}", self.target);
+        };
+        let instance = Instance::expect_resolve(tcx, env, def_id, args, span);
+        MeasurementKey::new(self.provider, instance, self.region)
+    }
+}
+
 impl<'tcx> MeasurementKey<'tcx> {
     pub fn new(provider: Ty<'tcx>, target: Instance<'tcx>, region: Option<Ident>) -> Self {
         Self { provider, target, region: region.map(|id| (id.name, id.span.ctxt())) }
@@ -239,11 +254,23 @@ impl<'tcx> MeasurementKey<'tcx> {
 }
 
 #[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
-pub struct MeasurementRegion {
-    pub scope: SourceScope,
-    pub provider: DefId,
-    pub region: Option<Ident>,
+pub struct LoopMeasurement<'tcx> {
+    pub provider: Ty<'tcx>,
+    pub name: Ident,
     pub span: Span,
+}
+
+#[derive(Clone, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
+pub enum MeasurementRegionKind<'tcx> {
+    Function { provider: Ty<'tcx> },
+    Loop { origin: SourceScope, providers: ThinVec<LoopMeasurement<'tcx>> },
+}
+
+#[derive(Clone, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
+pub struct MeasurementRegion<'tcx> {
+    pub scope: SourceScope,
+    pub span: Span,
+    pub kind: MeasurementRegionKind<'tcx>,
 }
 
 /// The lowered representation of a single function.
@@ -268,7 +295,7 @@ pub struct Body<'tcx> {
     /// A list of source scopes; these are referenced by statements
     /// and used for debuginfo. Indexed by a `SourceScope`.
     pub source_scopes: IndexVec<SourceScope, SourceScopeData<'tcx>>,
-    pub measurement_regions: ThinVec<MeasurementRegion>,
+    pub measurement_regions: ThinVec<MeasurementRegion<'tcx>>,
 
     /// Additional information carried by a MIR body when it is lowered from a coroutine.
     ///

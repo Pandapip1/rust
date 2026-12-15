@@ -1,8 +1,24 @@
 use run_make_support::cargo;
 
 fn main() {
-    cargo().current_dir("consumer").args(["run", "--bin", "read"]).run();
+    let events = cargo()
+        .current_dir("consumer")
+        .env("RUSTC_LOG", "rustc_codegen_ssa::base=info")
+        .args(["run", "--bin", "read"])
+        .run()
+        .stderr_utf8();
+    for instance in ["fold::<u32>", "fold::<u8>", "self_read", "referenced::<u16>"] {
+        let event = format!("codegen_instance({instance})");
+        assert_eq!(events.matches(&event).count(), 1, "expected one {event} in {events}");
+    }
+    assert!(!events.contains("codegen_instance(referenced::<u64>)"), "{events}");
     cargo().current_dir("consumer").args(["check", "--bin", "names"]).run();
+    let overlap = cargo()
+        .current_dir("consumer")
+        .args(["build", "--bin", "overlap"])
+        .run_fail();
+    overlap.assert_stderr_contains("duplicate measurement");
+    overlap.assert_stderr_contains("first declared here for this provider");
     for (bin, error) in [
         ("duplicate", "duplicate measurement"),
         ("provider", "expected a measurement provider"),

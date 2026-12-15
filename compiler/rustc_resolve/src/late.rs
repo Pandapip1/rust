@@ -851,37 +851,8 @@ impl<'ra, 'tcx> AsMut<Resolver<'ra, 'tcx>> for LateResolutionVisitor<'_, '_, 'ra
 /// Walks the whole crate in DFS order, visiting each item, resolving names as it goes.
 impl<'ast, 'ra, 'tcx> Visitor<'ast> for LateResolutionVisitor<'_, 'ast, 'ra, 'tcx> {
     fn visit_attribute(&mut self, attr: &'ast Attribute) {
-        if !attr.has_name(sym::measure) {
-            return;
-        }
-        let (provider, region) = match rustc_attr_parsing::validate_attr::parse_measure(
-            &self.r.tcx.sess.psess,
-            attr,
-        ) {
-            Ok(args) => args,
-            Err(err) => {
-                err.emit();
-                return;
-            }
-        };
-        let path = provider.segments.iter().map(|s| Segment::from_ident(s.ident)).collect::<Vec<_>>();
-        let id = self.r.next_node_id();
-        let res = self.smart_resolve_path_fragment(
-            &None,
-            &path,
-            PathSource::Type,
-            Finalize::new(id, provider.span),
-            RecordPartialRes::No,
-            None,
-        );
-        match res.full_res() {
-            Some(Res::Def(DefKind::Struct | DefKind::TyAlias, def_id)) => {
-                self.r.current_owner.measurements.insert(attr.id, (def_id, region));
-            }
-            Some(Res::Err) => {}
-            _ => {
-                self.r.dcx().span_err(provider.span, "expected a measurement provider struct");
-            }
+        if let Some(measurement) = attr.measurement() {
+            self.visit_ty(&measurement.provider);
         }
     }
     fn visit_item(&mut self, item: &'ast Item) {
@@ -5177,6 +5148,9 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
         // result in the invocation of a method call.
 
         self.record_candidate_traits_for_expr_if_necessary(expr);
+        if matches!(expr.kind, ExprKind::Loop(..) | ExprKind::While(..) | ExprKind::ForLoop(..)) {
+            walk_list!(self, visit_attribute, &expr.attrs);
+        }
 
         // Next, resolve the node.
         match expr.kind {

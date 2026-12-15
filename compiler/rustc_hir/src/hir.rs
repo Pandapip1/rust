@@ -2265,6 +2265,7 @@ impl Expr<'_> {
             | ExprKind::Loop(..)
             | ExprKind::Match(..)
             | ExprKind::MethodCall(..)
+            | ExprKind::MeasurementRegion(..)
             | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::Path(..)
@@ -2338,6 +2339,7 @@ impl Expr<'_> {
             | ExprKind::Loop(..)
             | ExprKind::Assign(..)
             | ExprKind::InlineAsm(..)
+            | ExprKind::MeasurementRegion(..)
             | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::AssignOp(..)
@@ -2401,6 +2403,7 @@ impl Expr<'_> {
 
     pub fn can_have_side_effects(&self) -> bool {
         match self.peel_drop_temps().kind {
+            ExprKind::MeasurementRegion(_, body, _) => body.can_have_side_effects(),
             ExprKind::Path(_)
             | ExprKind::Lit(_)
             | ExprKind::Measured(..)
@@ -2684,6 +2687,7 @@ pub enum ExprKind<'hir> {
     /// Inline assembly (from `asm!`), with its outputs and inputs.
     InlineAsm(&'hir InlineAsm<'hir>),
 
+    MeasurementRegion(&'hir Ty<'hir>, &'hir Expr<'hir>, Option<Ident>),
     Measured(&'hir Ty<'hir>, &'hir Expr<'hir>, Option<Ident>),
 
     /// Field offset (`offset_of!`)

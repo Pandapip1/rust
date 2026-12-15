@@ -292,6 +292,9 @@ fn is_temporary_rvalue(expr: &Expr<'_>) -> bool {
         // This is literally lvalue.
         ExprKind::Path(..) => false,
 
+        ExprKind::MeasurementRegion(_, body, _) => is_temporary_rvalue(body),
+        ExprKind::Measured(..) => true,
+
         // Calls return rvalues.
         ExprKind::Call(..)
         | ExprKind::MethodCall(..)

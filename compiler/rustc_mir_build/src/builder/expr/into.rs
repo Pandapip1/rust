@@ -35,18 +35,28 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let this = self; // See "LET_THIS_SELF".
         let expr = &this.thir[expr_id];
         let expr_span = expr.span;
-        let enclosing_scope = if let Some(attrs) = this.thir.attributes.get(&expr_id)
-            && attrs.iter().any(|attr| matches!(attr, hir::attrs::AttributeKind::Measure { .. }))
-        {
-            let parent = this.source_scope;
-            let scope = this.new_source_scope(expr_span, LintLevel::Inherited);
-            this.source_scope = scope;
-            for attr in attrs {
-                this.record_measurement(attr, scope);
+        let enclosing_scope = match this.thir.measurements.get(&expr_id) {
+            Some(MeasurementAttr::Function { provider, span }) => {
+                this.measurement_regions.push(MeasurementRegion {
+                    scope: OUTERMOST_SOURCE_SCOPE,
+                    kind: MeasurementRegionKind::Function { provider: *provider },
+                    span: *span,
+                });
+                None
             }
-            Some(parent)
-        } else {
-            None
+            Some(MeasurementAttr::Loop(providers)) => {
+                let providers = providers.clone();
+                let parent = this.source_scope;
+                let scope = this.new_source_scope(expr_span, LintLevel::Inherited);
+                this.source_scope = scope;
+                this.measurement_regions.push(MeasurementRegion {
+                    scope,
+                    kind: MeasurementRegionKind::Loop { origin: scope, providers },
+                    span: expr_span,
+                });
+                Some(parent)
+            }
+            None => None,
         };
         let source_info = this.source_info(expr_span);
 

@@ -12,7 +12,6 @@ use rustc_ast::{
 use rustc_attr_ir::AttrPath;
 use rustc_errors::{Applicability, Diagnostic, PResult};
 use rustc_feature::BUILTIN_ATTRIBUTE_MAP;
-use rustc_parse::parser::PathStyle;
 use rustc_parse::{exp, parse_in};
 use rustc_session::diagnostics::report_lit_error;
 use rustc_session::lint::builtin::ILL_FORMED_ATTRIBUTE_INPUT;
@@ -69,13 +68,13 @@ pub fn check_attr(psess: &ParseSess, attr: &Attribute) {
 pub fn parse_measure<'a>(
     psess: &'a ParseSess,
     attr: &Attribute,
-) -> PResult<'a, (ast::Path, Option<rustc_span::Ident>)> {
+) -> PResult<'a, ast::MeasurementAttr> {
     let AttrArgs::Delimited(args) = &attr.get_normal_item().args else {
         return Err(psess.dcx().struct_span_err(attr.span, "expected a measurement provider path in parentheses"));
     };
     check_meta_bad_delim(psess, args.dspan, args.delim);
     parse_in(psess, args.tokens.clone(), "measurement", |p| {
-        let provider = p.parse_path(PathStyle::Mod)?;
+        let provider = p.parse_ty()?;
         let region = if p.eat(exp!(Comma)) && !p.check(exp!(Eof)) {
             let key = p.parse_ident()?;
             if key.name != sym::name {
@@ -88,7 +87,7 @@ pub fn parse_measure<'a>(
         } else {
             None
         };
-        Ok((provider, region))
+        Ok(ast::MeasurementAttr { provider, region })
     })
 }
 
@@ -282,10 +281,14 @@ fn measurement_arguments() {
             let attr = parser.parse_attribute(InnerAttrPolicy::Forbidden(None)).unwrap();
             parse_measure(&psess, &attr)
         };
-        let (provider, region) = parse("#[measure(metrics::Size)]").unwrap();
+        let ast::MeasurementAttr { provider, region } = parse("#[measure(metrics::Size)]").unwrap();
+        let ast::TyKind::Path(None, provider) = &provider.kind else { panic!() };
         assert_eq!(provider.segments.len(), 2);
         assert!(region.is_none());
-        let (_, region) = parse("#[measure(metrics::Size, name = scan,)]").unwrap();
+        let ast::MeasurementAttr { provider, .. } = parse("#[measure(metrics::Size<Vec<T>, 4>)]").unwrap();
+        let ast::TyKind::Path(None, provider) = &provider.kind else { panic!() };
+        assert!(provider.segments[1].args.is_some());
+        let ast::MeasurementAttr { region, .. } = parse("#[measure(metrics::Size, name = scan,)]").unwrap();
         assert_eq!(region.unwrap().name.as_str(), "scan");
         for input in [
             "#[measure()]",

@@ -3476,16 +3476,33 @@ pub enum AttrKind {
 }
 
 #[derive(Clone, Encodable, Decodable, Debug, Walkable)]
+pub struct MeasurementAttr {
+    pub provider: Box<Ty>,
+    pub region: Option<Ident>,
+}
+
+#[derive(Clone, Encodable, Decodable, Debug, Walkable)]
 pub struct NormalAttr {
+    pub measurement: Option<Box<MeasurementAttr>>,
     pub item: AttrItem,
     // Tokens for the full attribute, e.g. `#[foo]`, `#![bar]`. (Compare this with
     // `ParseNtResult::Meta`; `expand_cfg_attr_item` is where the two cases interact.)
     pub tokens: Option<LazyAttrTokenStream>,
 }
 
+impl Attribute {
+    pub fn measurement(&self) -> Option<&MeasurementAttr> {
+        match &self.kind {
+            AttrKind::Normal(normal) => normal.measurement.as_deref(),
+            _ => None,
+        }
+    }
+}
+
 impl NormalAttr {
     pub fn from_ident(ident: Ident) -> Self {
         Self {
+            measurement: None,
             item: AttrItem {
                 unsafety: Safety::Default,
                 path: Path::from_ident(ident),

@@ -156,6 +156,7 @@ impl CheckInlineAssembly {
             | ExprKind::Break(..)
             | ExprKind::Continue(..)
             | ExprKind::Ret(..)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::Become(..)
             | ExprKind::Struct(..)
@@ -176,7 +177,7 @@ impl CheckInlineAssembly {
                 }
             },
 
-            ExprKind::DropTemps(..) | ExprKind::Block(..) => {
+            ExprKind::MeasurementRegion(..) | ExprKind::DropTemps(..) | ExprKind::Block(..) => {
                 hir::intravisit::walk_expr(self, expr);
             }
 

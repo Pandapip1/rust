@@ -23,7 +23,7 @@ use rustc_hir::attrs::{
     OptimizeAttr, ReprAttr,
 };
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::{DefId, LocalDefId, LocalModId};
+use rustc_hir::def_id::{LocalDefId, LocalModId};
 use rustc_hir::intravisit::{self, Visitor};
 use rustc_hir::{
     self as hir, Attribute, CRATE_HIR_ID, Constness, FnSig, ForeignItem, GenericParam,
@@ -36,7 +36,7 @@ use rustc_middle::middle::resolve_bound_vars::ObjectLifetimeDefault;
 use rustc_middle::query::Providers;
 use rustc_middle::traits::ObligationCause;
 use rustc_middle::ty::error::{ExpectedFound, TypeError};
-use rustc_middle::ty::{self, TyCtxt, TypingMode, Unnormalized};
+use rustc_middle::ty::{self, TyCtxt, TypeVisitableExt, TypingMode, Unnormalized};
 use rustc_middle::{bug, span_bug};
 use rustc_session::config::CrateType;
 use rustc_session::diagnostics::feature_err;
@@ -102,7 +102,7 @@ impl IntoDiagArg for ProcMacroKind {
 
 struct CheckAttrVisitor<'tcx> {
     tcx: TyCtxt<'tcx>,
-    measurements: FxHashMap<(LocalDefId, DefId, Option<Ident>), Span>,
+    measurements: FxHashMap<(LocalDefId, ty::Ty<'tcx>, Option<Ident>), Span>,
 
     // Whether or not this visitor should abort after finding errors
     abort: Cell<bool>,
@@ -229,39 +229,6 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
             }
             AttributeKind::OnTypeError { directive, .. } => {
                 self.check_diagnostic_on_type_error(hir_id, directive.as_deref())
-            }
-            AttributeKind::Measure { provider, region, span } => {
-                let provider = match self.tcx.measurement_provider(*provider) {
-                    Ok(Some(provider)) => provider,
-                    Ok(None) => {
-                        self.dcx().span_err(*span, "expected a measurement provider");
-                        return;
-                    }
-                    Err(error) => {
-                        let value = error.get_type_for_failure();
-                        self.dcx().span_err(
-                            *span,
-                            format!("cannot normalize `{value}` in measurement provider"),
-                        );
-                        return;
-                    }
-                };
-                let owner = if region.is_some() {
-                    self.tcx.hir_enclosing_body_owner(hir_id)
-                } else {
-                    hir_id.owner.def_id
-                };
-                match self.measurements.entry((owner, provider, *region)) {
-                    Entry::Vacant(entry) => {
-                        entry.insert(*span);
-                    }
-                    Entry::Occupied(entry) => {
-                        let first = *entry.get();
-                        let mut err = self.dcx().struct_span_err(*span, "duplicate measurement");
-                        err.span_label(first, "first declared here for this provider");
-                        err.emit();
-                    }
-                }
             }
             AttributeKind::Linkage(_linkage, span) => {
                 self.check_linkage(*span, hir_id, target, item)
@@ -1749,6 +1716,26 @@ impl<'tcx> Visitor<'tcx> for CheckAttrVisitor<'tcx> {
     }
 
     fn visit_expr(&mut self, expr: &'tcx hir::Expr<'tcx>) {
+        if let hir::ExprKind::MeasurementRegion(provider, _, region) = expr.kind {
+            let owner = self.tcx.hir_enclosing_body_owner(expr.hir_id);
+            let typeck = self.tcx.typeck(owner);
+            if let Some(ty) = typeck.node_type_opt(provider.hir_id)
+                && !ty.references_error()
+            {
+                let key = (owner, self.tcx.erase_and_anonymize_regions(ty), region);
+                match self.measurements.entry(key) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(provider.span);
+                    }
+                    Entry::Occupied(entry) => {
+                        let first = *entry.get();
+                        let mut err = self.dcx().struct_span_err(provider.span, "duplicate measurement");
+                        err.span_label(first, "first declared here for this provider");
+                        err.emit();
+                    }
+                }
+            }
+        }
         let target = match expr.kind {
             hir::ExprKind::Closure { .. } => Target::Closure,
             _ => Target::Expression,

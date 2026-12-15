@@ -164,7 +164,6 @@ impl<'sess> AttributeParser<'sess> {
             target,
             OmitDoc::Skip,
             std::convert::identity,
-            |_| None,
             |lint_id, span, kind| {
                 sess.psess.dyn_buffer_lint_sess(lint_id.lint, span, target_node_id, kind.0)
             },
@@ -321,7 +320,6 @@ impl<'sess> AttributeParser<'sess> {
         target: Target,
         omit_doc: OmitDoc,
         lower_span: impl Copy + Fn(Span) -> Span,
-        measurement: impl Fn(ast::AttrId) -> Option<(rustc_span::def_id::DefId, Option<rustc_span::Ident>)>,
         mut emit_lint: impl FnMut(LintId, MultiSpan, EmitAttribute),
     ) -> Vec<Attribute> {
         let mut attributes = Vec::new();
@@ -388,7 +386,7 @@ impl<'sess> AttributeParser<'sess> {
                             ));
                             continue;
                         }
-                        let Some((provider, region)) = measurement(attr.id) else { continue };
+                        let Some(ast::MeasurementAttr { region, .. }) = attr.measurement() else { continue };
                         if loop_target != region.is_some() {
                             let message = if loop_target {
                                 "a measured loop requires a name"
@@ -398,11 +396,6 @@ impl<'sess> AttributeParser<'sess> {
                             self.should_emit.emit_err(self.dcx().struct_span_err(attr_span, message));
                             continue;
                         }
-                        attributes.push(Attribute::Parsed(AttributeKind::Measure {
-                            provider,
-                            region: region.map(|i| rustc_span::Ident::new(i.name, lower_span(i.span))),
-                            span: attr_span,
-                        }));
                     } else if let Some(accept) = ATTRIBUTE_PARSERS.accepters.get(parts.as_slice()) {
                         self.check_attribute_safety(
                             &attr_path,

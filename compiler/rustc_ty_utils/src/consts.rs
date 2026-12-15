@@ -76,6 +76,7 @@ fn recurse_build<'tcx>(
         }
         ExprKind::ConstParam { param, .. } => ty::Const::new_param(tcx, *param),
 
+        ExprKind::Measured(query) => ty::Const::new_expr(tcx, Expr::new_measurement(tcx, **query)),
         ExprKind::Call { fun, args, .. } => {
             let fun_ty = body.exprs[*fun].ty;
             let fun = recurse_build(tcx, body, *fun, root_span)?;
@@ -259,6 +260,7 @@ impl<'a, 'tcx> IsThirPolymorphic<'a, 'tcx> {
                 args.has_non_region_param()
             }
             thir::ExprKind::ConstParam { .. } => true,
+            thir::ExprKind::Measured(ref query) => query.has_non_region_param(),
             thir::ExprKind::Repeat { value, count } => {
                 self.visit_expr(&self.thir()[value]);
                 count.has_non_region_param()

@@ -1083,6 +1083,17 @@ macro_rules! super_body {
 
         for marker in &$($mutability)? $body.measurement_regions {
             $self.visit_source_scope($(& $mutability)? marker.scope);
+            match &$($mutability)? marker.kind {
+                MeasurementRegionKind::Function { provider } => {
+                    $self.visit_ty($(& $mutability)? *provider, TyContext::UserTy(marker.span));
+                }
+                MeasurementRegionKind::Loop { providers, .. } => {
+                    for provider in providers {
+                        $self.visit_ty($(& $mutability)? provider.provider, TyContext::UserTy(provider.span));
+                        $self.visit_span($(& $mutability)? provider.span);
+                    }
+                }
+            }
             $self.visit_span($(& $mutability)? marker.span);
         }
 

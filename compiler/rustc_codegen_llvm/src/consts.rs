@@ -6,7 +6,7 @@ use rustc_codegen_ssa::traits::*;
 use rustc_hir::attrs::Linkage;
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::{DefId, LOCAL_CRATE};
+use rustc_hir::def_id::{CrateNum, DefId, LOCAL_CRATE};
 use rustc_middle::middle::codegen_fn_attrs::{CodegenFnAttrFlags, CodegenFnAttrs};
 use rustc_middle::mir::interpret::{
     Allocation, ConstAllocation, ErrorHandled, InitChunk, Pointer, Scalar as InterpScalar,
@@ -343,6 +343,56 @@ impl<'ll> CodegenCx<'ll, '_> {
         gv
     }
 
+    fn apply_static_import(
+        &self,
+        g: &'ll Value,
+        local: bool,
+        rust_symbol: bool,
+        defined_here: impl FnOnce() -> bool,
+    ) {
+        let dso_local = self.assume_dso_local(g, true);
+
+        if !local {
+            let needs_dll_storage_attr = self.use_dll_storage_attrs
+                // EII static declarations are encoded as foreign items, but their symbols are
+                // resolved by Rust crates, not native libraries.
+                && rust_symbol
+                // Local definitions can never be imported, so we must not apply
+                // the DLLImport annotation.
+                && !dso_local
+                // Linker plugin ThinLTO doesn't create the self-dllimport Rust uses for rlibs
+                // as the code generation happens out of process. Instead we assume static linkage
+                // and disallow dynamic linking when linker plugin based LTO is enabled.
+                // Regular in-process ThinLTO doesn't need this workaround.
+                && !self.tcx.sess.opts.cg.linker_plugin_lto.enabled();
+
+            // If this assertion triggers, there's something wrong with commandline
+            // argument validation.
+            assert!(
+                !(self.tcx.sess.opts.cg.linker_plugin_lto.enabled()
+                    && self.tcx.sess.target.is_like_windows
+                    && self.tcx.sess.opts.cg.prefer_dynamic)
+            );
+
+            if needs_dll_storage_attr {
+                // This item is external but not foreign, i.e., it originates from an external Rust
+                // crate. EII static declarations are handled the same way, even though they are
+                // represented as foreign items. Since we don't know whether this crate will be
+                // linked dynamically or statically in the final application, we always mark such
+                // symbols as 'dllimport'. If final linkage happens to be static, we rely on
+                // compiler-emitted __imp_ stubs to make things work.
+                //
+                // However, in some scenarios we defer emission of statics to downstream
+                // crates, so there are cases where a static with an upstream DefId
+                // is actually present in the current crate. We can find out via the
+                // is_codegened_item query.
+                if !defined_here() {
+                    llvm::set_dllimport_storage_class(g);
+                }
+            }
+        }
+    }
+
     #[instrument(level = "debug", skip(self))]
     pub(crate) fn get_static(&self, def_id: DefId) -> &'ll Value {
         let instance = Instance::mono(self.tcx, def_id);
@@ -414,48 +464,13 @@ impl<'ll> CodegenCx<'ll, '_> {
             llvm::set_thread_local_mode(g, self.tls_model);
         }
 
-        let dso_local = self.assume_dso_local(g, true);
-
-        if !def_id.is_local() {
-            let is_eii = fn_attrs.flags.contains(CodegenFnAttrFlags::EXTERNALLY_IMPLEMENTABLE_ITEM);
-            let needs_dll_storage_attr = self.use_dll_storage_attrs
-                // EII static declarations are encoded as foreign items, but their symbols are
-                // resolved by Rust crates, not native libraries.
-                && (!self.tcx.is_foreign_item(def_id) || is_eii)
-                // Local definitions can never be imported, so we must not apply
-                // the DLLImport annotation.
-                && !dso_local
-                // Linker plugin ThinLTO doesn't create the self-dllimport Rust uses for rlibs
-                // as the code generation happens out of process. Instead we assume static linkage
-                // and disallow dynamic linking when linker plugin based LTO is enabled.
-                // Regular in-process ThinLTO doesn't need this workaround.
-                && !self.tcx.sess.opts.cg.linker_plugin_lto.enabled();
-
-            // If this assertion triggers, there's something wrong with commandline
-            // argument validation.
-            assert!(
-                !(self.tcx.sess.opts.cg.linker_plugin_lto.enabled()
-                    && self.tcx.sess.target.is_like_windows
-                    && self.tcx.sess.opts.cg.prefer_dynamic)
-            );
-
-            if needs_dll_storage_attr {
-                // This item is external but not foreign, i.e., it originates from an external Rust
-                // crate. EII static declarations are handled the same way, even though they are
-                // represented as foreign items. Since we don't know whether this crate will be
-                // linked dynamically or statically in the final application, we always mark such
-                // symbols as 'dllimport'. If final linkage happens to be static, we rely on
-                // compiler-emitted __imp_ stubs to make things work.
-                //
-                // However, in some scenarios we defer emission of statics to downstream
-                // crates, so there are cases where a static with an upstream DefId
-                // is actually present in the current crate. We can find out via the
-                // is_codegened_item query.
-                if !self.tcx.is_codegened_item(def_id) {
-                    llvm::set_dllimport_storage_class(g);
-                }
-            }
-        }
+        self.apply_static_import(
+            g,
+            def_id.is_local(),
+            !self.tcx.is_foreign_item(def_id)
+                || fn_attrs.flags.contains(CodegenFnAttrFlags::EXTERNALLY_IMPLEMENTABLE_ITEM),
+            || self.tcx.is_codegened_item(def_id),
+        );
 
         if self.use_dll_storage_attrs
             && let Some(library) = self.tcx.native_library(def_id)
@@ -830,9 +845,10 @@ impl<'ll> CodegenCx<'ll, '_> {
 }
 
 impl<'ll> StaticCodegenMethods for CodegenCx<'ll, '_> {
-    fn measurement_addr(&self, symbol: &str, ty: &'ll Type) -> &'ll Value {
+    fn measurement_addr(&self, owner: CrateNum, symbol: &str, ty: &'ll Type) -> &'ll Value {
         let global = self.declare_global(symbol, ty);
         llvm::set_global_constant(global, true);
+        self.apply_static_import(global, owner == LOCAL_CRATE, true, || owner == LOCAL_CRATE);
         self.const_pointercast(global, self.type_ptr())
     }
 
