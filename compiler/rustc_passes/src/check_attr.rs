@@ -231,9 +231,20 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
                 self.check_diagnostic_on_type_error(hir_id, directive.as_deref())
             }
             AttributeKind::Measure { provider, region, span } => {
-                let Some(provider) = self.tcx.measurement_provider(*provider) else {
-                    self.dcx().span_err(*span, "expected a measurement provider");
-                    return;
+                let provider = match self.tcx.measurement_provider(*provider) {
+                    Ok(Some(provider)) => provider,
+                    Ok(None) => {
+                        self.dcx().span_err(*span, "expected a measurement provider");
+                        return;
+                    }
+                    Err(error) => {
+                        let value = error.get_type_for_failure();
+                        self.dcx().span_err(
+                            *span,
+                            format!("cannot normalize `{value}` in measurement provider"),
+                        );
+                        return;
+                    }
                 };
                 let owner = if region.is_some() {
                     self.tcx.hir_enclosing_body_owner(hir_id)

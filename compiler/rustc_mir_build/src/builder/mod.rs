@@ -840,7 +840,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
 
     fn record_measurement(&mut self, kind: &hir::attrs::AttributeKind, scope: SourceScope) {
         if let hir::attrs::AttributeKind::Measure { provider, region, span } = *kind
-            && let Some(provider) = self.tcx.measurement_provider(provider)
+            && let Ok(Some(provider)) = self.tcx.measurement_provider(provider)
         {
             self.measurement_regions.push(MeasurementRegion { scope, provider, region, span });
         }
