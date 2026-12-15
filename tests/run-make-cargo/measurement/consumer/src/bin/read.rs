@@ -60,6 +60,18 @@ fn eliminated(value: bool) -> bool {
 }
 
 fn main() {
+    const FOREIGN: (usize, usize) = (
+        measured!(metrics::Size, owner::increment),
+        measured!(metrics::Size, owner::convert::<u16>),
+    );
+    assert!(FOREIGN.0 > 0 && FOREIGN.1 > 0);
+    assert_eq!(FOREIGN, (owner::INCREMENT_SIZE, owner::CONVERT_SIZE));
+    assert_eq!(FOREIGN, owner::sizes());
+    assert_eq!(FOREIGN.0, measured!(metrics::Size, owner::increment));
+    assert_eq!(FOREIGN.1, measured!(metrics::Size, owner::convert::<u16>));
+    assert_eq!(owner::increment(black_box(2)), 3);
+    assert_eq!(owner::convert(black_box(5_u16)), 5);
+    assert_eq!(owner::convert_word(black_box(8)), 8);
     assert_eq!(distinct::<u8, u16>(), std::mem::size_of::<(u8, u16)>());
     black_box(measured!(metrics::Size, referenced::<u16>));
     if false {
