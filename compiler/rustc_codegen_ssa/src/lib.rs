@@ -279,6 +279,7 @@ pub struct EiiLinkageInfo {
 // rustc_codegen_cranelift needs a Clone impl for its jit mode, which isn't tested in rust CI
 #[derive(Clone, Debug, Encodable, Decodable)]
 pub struct CrateInfo {
+    pub measurement_exports: Vec<String>,
     pub target_cpu: String,
     pub target_features: Vec<String>,
     pub crate_types: Vec<CrateType>,
