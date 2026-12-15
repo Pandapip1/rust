@@ -2770,6 +2770,10 @@ rustc_queries! {
     /// Perform monomorphization-time checking on this item.
     /// This is used for lints/errors that can only be checked once the instance is fully
     /// monomorphized.
+    query measurement_declarations(key: ty::Instance<'tcx>) -> Result<&'tcx [mir::measurement::Declaration<'tcx>], ErrorGuaranteed> {
+        desc { |tcx| "resolving measurement declarations for `{}`", tcx.def_path_str(key.def_id()) }
+    }
+
     query check_mono_item(key: ty::Instance<'tcx>) {
         desc { "monomorphization-time checking" }
     }
