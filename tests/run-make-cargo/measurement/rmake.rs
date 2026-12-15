@@ -25,6 +25,13 @@ fn main() {
         .run_fail();
     overlap.assert_stderr_contains("duplicate measurement");
     overlap.assert_stderr_contains("first declared here for this provider");
+    for bin in ["missing_function", "missing_loop", "wrong_provider"] {
+        cargo()
+            .current_dir("consumer")
+            .args(["build", "--bin", bin])
+            .run_fail()
+            .assert_stderr_contains("no matching measurement annotation");
+    }
     for (bin, error) in [
         ("duplicate", "duplicate measurement"),
         ("provider", "expected a measurement provider"),
