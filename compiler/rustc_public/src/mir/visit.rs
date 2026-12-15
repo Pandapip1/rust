@@ -281,6 +281,14 @@ macro_rules! make_mir_visitor {
                         self.visit_operand(op, location);
                         self.visit_ty_const(constant, location);
                     }
+                    Rvalue::Measured { provider, target, region, result } => {
+                        self.visit_ty(provider, location);
+                        self.visit_ty(target, location);
+                        if let Some((_, span)) = region {
+                            self.visit_span(span);
+                        }
+                        self.visit_ty(result, location);
+                    }
                     Rvalue::ThreadLocalRef(_) => {}
                     Rvalue::UnaryOp(_, op) | Rvalue::Use(op, _) => {
                         self.visit_operand(op, location);

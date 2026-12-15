@@ -616,6 +616,13 @@ pub enum Rvalue {
     /// [#74836]: https://github.com/rust-lang/rust/issues/74836
     Repeat(Operand, TyConst),
 
+    Measured {
+        provider: Ty,
+        target: Ty,
+        region: Option<(Symbol, Span)>,
+        result: Ty,
+    },
+
     /// Creates a pointer/reference to the given thread local.
     ///
     /// The yielded type is a `*mut T` if the static is mutable, otherwise if the static is extern a
@@ -654,6 +661,7 @@ impl Rvalue {
             Rvalue::Repeat(operand, count) => {
                 Ok(Ty::new_array_with_const_len(operand.ty(locals)?, count.clone()))
             }
+            Rvalue::Measured { result, .. } => Ok(*result),
             Rvalue::ThreadLocalRef(did) => Ok(did.ty()),
             Rvalue::Ref(reg, bk, place) => {
                 let place_ty = place.ty(locals)?;

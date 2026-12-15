@@ -392,6 +392,13 @@ fn pretty_rvalue<W: Write>(writer: &mut W, rval: &Rvalue) -> io::Result<()> {
         Rvalue::Repeat(op, cnst) => {
             write!(writer, "[{}; {}]", pretty_operand(op), pretty_ty_const(cnst))
         }
+        Rvalue::Measured { provider, target, region, .. } => {
+            write!(writer, "measured!({provider}, {target}")?;
+            if let Some((name, _)) = region {
+                write!(writer, ", {name}")?;
+            }
+            write!(writer, ")")
+        }
         Rvalue::ThreadLocalRef(item) => {
             write!(writer, "thread_local_ref{item:?}")
         }

@@ -227,6 +227,12 @@ impl<'tcx> Stable<'tcx> for mir::Rvalue<'tcx> {
                 kind.stable(tables, cx),
                 place.stable(tables, cx),
             ),
+            Measured(query) => crate::mir::Rvalue::Measured {
+                provider: query.provider.stable(tables, cx),
+                target: query.target.stable(tables, cx),
+                region: query.region.map(|id| (id.name.to_string(), id.span.stable(tables, cx))),
+                result: query.result.stable(tables, cx),
+            },
             ThreadLocalRef(def_id) => {
                 crate::mir::Rvalue::ThreadLocalRef(tables.crate_item(*def_id))
             }

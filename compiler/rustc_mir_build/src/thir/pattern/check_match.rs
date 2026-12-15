@@ -354,6 +354,7 @@ impl<'p, 'tcx> MatchVisitor<'p, 'tcx> {
             | NonHirLiteral { .. }
             | Repeat { .. }
             | StaticRef { .. }
+            | Measured(_)
             | ThreadLocalRef { .. }
             | Tuple { .. }
             | Unary { .. }
