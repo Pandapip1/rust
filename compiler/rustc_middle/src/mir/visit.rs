@@ -694,6 +694,13 @@ macro_rules! make_mir_visitor {
                         self.visit_ty_const($(&$mutability)? *ct, location);
                     }
 
+                    Rvalue::Measured(query) => {
+                        let context = TyContext::Location(location);
+                        self.visit_ty($(& $mutability)? query.provider, context);
+                        self.visit_ty($(& $mutability)? query.target, context);
+                        self.visit_ty($(& $mutability)? query.result, context);
+                    }
+
                     Rvalue::ThreadLocalRef(_) => {}
 
                     Rvalue::Ref(r, bk, path) => {
@@ -1072,6 +1079,11 @@ macro_rules! super_body {
 
         for scope in &$($mutability)? $body.source_scopes {
             $self.visit_source_scope_data(scope);
+        }
+
+        for marker in &$($mutability)? $body.measurement_regions {
+            $self.visit_source_scope($(& $mutability)? marker.scope);
+            $self.visit_span($(& $mutability)? marker.span);
         }
 
         $self.visit_ty(

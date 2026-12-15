@@ -756,6 +756,8 @@ pub use core::derive;
 #[stable(feature = "matches_macro", since = "1.42.0")]
 #[allow(deprecated, deprecated_in_future)]
 pub use core::matches;
+#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
+pub use core::measured;
 #[stable(feature = "core_primitive", since = "1.43.0")]
 pub use core::primitive;
 #[stable(feature = "todo_macro", since = "1.40.0")]

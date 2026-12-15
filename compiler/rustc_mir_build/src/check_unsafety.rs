@@ -372,6 +372,7 @@ impl<'a, 'tcx> Visitor<'a, 'tcx> for UnsafetyVisitor<'a, 'tcx> {
             | ExprKind::PointerCoercion { .. }
             | ExprKind::Repeat { .. }
             | ExprKind::StaticRef { .. }
+            | ExprKind::Measured(_)
             | ExprKind::ThreadLocalRef { .. }
             | ExprKind::Tuple { .. }
             | ExprKind::Unary { .. }

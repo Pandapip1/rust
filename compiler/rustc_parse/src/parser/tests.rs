@@ -2247,6 +2247,23 @@ fn string_to_item(source_str: String) -> Option<Box<ast::Item>> {
 }
 
 #[test]
+fn measured_paths() {
+    create_default_session_globals_then(|| {
+        let expr = string_to_expr("builtin # measured(metrics::Size, fold::<u32>)".into());
+        let ast::ExprKind::Measured(provider, target, None) = &expr.kind else { panic!() };
+        let ast::TyKind::Path(None, provider) = &provider.kind else { panic!() };
+        assert_eq!(provider.segments.len(), 2);
+        let ast::ExprKind::Path(None, target) = &target.kind else { panic!() };
+        assert!(target.segments[0].args.is_some());
+
+        let expr = string_to_expr("builtin # measured(Size, <T as Map>::fold, scan,)".into());
+        let ast::ExprKind::Measured(_, target, Some(region)) = &expr.kind else { panic!() };
+        assert_matches!(target.kind, ast::ExprKind::Path(Some(_), _));
+        assert_eq!(region.name.as_str(), "scan");
+    });
+}
+
+#[test]
 fn bad_path_expr_1() {
     // This should trigger error: expected identifier, found keyword `return`
     create_default_session_globals_then(|| {

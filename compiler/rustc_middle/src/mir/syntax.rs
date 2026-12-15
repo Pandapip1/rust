@@ -1331,6 +1331,14 @@ pub struct ConstOperand<'tcx> {
 ///////////////////////////////////////////////////////////////////////////
 // Rvalues
 
+#[derive(Clone, Debug, TyEncodable, TyDecodable, StableHash, PartialEq, TypeFoldable, TypeVisitable)]
+pub struct Measurement<'tcx> {
+    pub provider: Ty<'tcx>,
+    pub target: Ty<'tcx>,
+    pub region: Option<rustc_span::Ident>,
+    pub result: Ty<'tcx>,
+}
+
 /// The various kinds of rvalues that can appear in MIR.
 ///
 /// Not all of these are allowed at every [`MirPhase`] - when this is the case, it's stated below.
@@ -1340,6 +1348,8 @@ pub struct ConstOperand<'tcx> {
 /// value that an [`Operand`] produces.
 #[derive(Clone, TyEncodable, TyDecodable, StableHash, PartialEq, TypeFoldable, TypeVisitable)]
 pub enum Rvalue<'tcx> {
+    Measured(Box<Measurement<'tcx>>),
+
     /// Yields the operand unchanged, except for a potential retag.
     Use(Operand<'tcx>, WithRetag),
 

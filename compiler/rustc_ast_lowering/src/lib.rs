@@ -1230,6 +1230,7 @@ impl<'hir> LoweringContext<'_, 'hir> {
             target,
             OmitDoc::Lower,
             |s| l.lower(s),
+            |id| self.owner.measurements.get(&id).copied(),
             |lint_id, span, kind| {
                 self.delayed_lints.push(DelayedLint {
                     lint_id,

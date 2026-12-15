@@ -63,6 +63,7 @@ impl AttributeKind {
             MacroUse { .. } => No,
             Marker => No,
             MayDangle(..) => No,
+            Measure { .. } => Yes,
             MoveSizeLimit { .. } => No,
             MustNotSupend { .. } => Yes,
             MustUse { .. } => Yes,

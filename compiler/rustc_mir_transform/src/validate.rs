@@ -1438,6 +1438,14 @@ impl<'a, 'tcx> Visitor<'tcx> for TypeChecker<'a, 'tcx> {
                     }
                 }
             }
+            Rvalue::Measured(query) => {
+                if !matches!(query.target.kind(), ty::FnDef(..)) {
+                    self.fail(location, "measurement target is not a function item");
+                }
+                if !matches!(query.provider.kind(), ty::Adt(..)) {
+                    self.fail(location, "measurement provider is not a struct");
+                }
+            }
             Rvalue::Repeat(_, _)
             | Rvalue::ThreadLocalRef(_)
             | Rvalue::RawPtr(_, _)

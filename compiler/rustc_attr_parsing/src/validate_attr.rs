@@ -12,7 +12,8 @@ use rustc_ast::{
 use rustc_attr_ir::AttrPath;
 use rustc_errors::{Applicability, Diagnostic, PResult};
 use rustc_feature::BUILTIN_ATTRIBUTE_MAP;
-use rustc_parse::parse_in;
+use rustc_parse::parser::PathStyle;
+use rustc_parse::{exp, parse_in};
 use rustc_session::diagnostics::report_lit_error;
 use rustc_session::lint::builtin::ILL_FORMED_ATTRIBUTE_INPUT;
 use rustc_session::parse::ParseSess;
@@ -63,6 +64,32 @@ pub fn check_attr(psess: &ParseSess, attr: &Attribute) {
             }
         }
     }
+}
+
+pub fn parse_measure<'a>(
+    psess: &'a ParseSess,
+    attr: &Attribute,
+) -> PResult<'a, (ast::Path, Option<rustc_span::Ident>)> {
+    let AttrArgs::Delimited(args) = &attr.get_normal_item().args else {
+        return Err(psess.dcx().struct_span_err(attr.span, "expected a measurement provider path in parentheses"));
+    };
+    check_meta_bad_delim(psess, args.dspan, args.delim);
+    parse_in(psess, args.tokens.clone(), "measurement", |p| {
+        let provider = p.parse_path(PathStyle::Mod)?;
+        let region = if p.eat(exp!(Comma)) && !p.check(exp!(Eof)) {
+            let key = p.parse_ident()?;
+            if key.name != sym::name {
+                return Err(p.dcx().struct_span_err(key.span, "expected `name`"));
+            }
+            p.expect(exp!(Eq))?;
+            let ident = p.parse_ident()?;
+            let _ = p.eat(exp!(Comma));
+            Some(ident)
+        } else {
+            None
+        };
+        Ok((provider, region))
+    })
 }
 
 pub fn parse_meta<'a>(psess: &'a ParseSess, attr: &Attribute) -> PResult<'a, MetaItem> {
@@ -234,4 +261,39 @@ pub fn emit_malformed_attribute(
         }
         err.emit();
     }
+}
+
+#[test]
+fn measurement_arguments() {
+    use rustc_parse::lexer::StripTokens;
+    use rustc_parse::parser::attr::InnerAttrPolicy;
+    use rustc_parse::{new_parser_from_source_str, unwrap_or_emit_fatal};
+    use rustc_span::{FileName, create_default_session_globals_then};
+
+    create_default_session_globals_then(|| {
+        let psess = ParseSess::new();
+        let parse = |text: &str| {
+            let mut parser = unwrap_or_emit_fatal(new_parser_from_source_str(
+                &psess,
+                FileName::Custom(text.into()),
+                text.into(),
+                StripTokens::Nothing,
+            ));
+            let attr = parser.parse_attribute(InnerAttrPolicy::Forbidden(None)).unwrap();
+            parse_measure(&psess, &attr)
+        };
+        let (provider, region) = parse("#[measure(metrics::Size)]").unwrap();
+        assert_eq!(provider.segments.len(), 2);
+        assert!(region.is_none());
+        let (_, region) = parse("#[measure(metrics::Size, name = scan,)]").unwrap();
+        assert_eq!(region.unwrap().name.as_str(), "scan");
+        for input in [
+            "#[measure()]",
+            "#[measure(Size, scan)]",
+            "#[measure(Size, name = \"scan\")]",
+            "#[measure(Size, name = scan, name = other)]",
+        ] {
+            parse(input).unwrap_err().cancel();
+        }
+    });
 }

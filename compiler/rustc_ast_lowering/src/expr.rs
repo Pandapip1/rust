@@ -428,6 +428,11 @@ impl<'hir> LoweringContext<'_, 'hir> {
                 hir::ExprKind::InlineAsm(self.lower_inline_asm(e.span, asm))
             }
             ExprKind::FormatArgs(fmt) => self.lower_format_args(e.span, fmt),
+            ExprKind::Measured(provider, target, region) => hir::ExprKind::Measured(
+                self.lower_ty_alloc(provider, ImplTraitContext::Disallowed(ImplTraitPosition::Path)),
+                self.lower_expr(target),
+                region.map(|ident| self.lower_ident(ident)),
+            ),
             ExprKind::OffsetOf(container, fields) => hir::ExprKind::OffsetOf(
                 self.lower_ty_alloc(
                     container,

@@ -850,9 +850,39 @@ impl<'ra, 'tcx> AsMut<Resolver<'ra, 'tcx>> for LateResolutionVisitor<'_, '_, 'ra
 
 /// Walks the whole crate in DFS order, visiting each item, resolving names as it goes.
 impl<'ast, 'ra, 'tcx> Visitor<'ast> for LateResolutionVisitor<'_, 'ast, 'ra, 'tcx> {
-    fn visit_attribute(&mut self, _: &'ast Attribute) {
-        // We do not want to resolve expressions that appear in attributes,
-        // as they do not correspond to actual code.
+    fn visit_attribute(&mut self, attr: &'ast Attribute) {
+        if !attr.has_name(sym::measure) {
+            return;
+        }
+        let (provider, region) = match rustc_attr_parsing::validate_attr::parse_measure(
+            &self.r.tcx.sess.psess,
+            attr,
+        ) {
+            Ok(args) => args,
+            Err(err) => {
+                err.emit();
+                return;
+            }
+        };
+        let path = provider.segments.iter().map(|s| Segment::from_ident(s.ident)).collect::<Vec<_>>();
+        let id = self.r.next_node_id();
+        let res = self.smart_resolve_path_fragment(
+            &None,
+            &path,
+            PathSource::Type,
+            Finalize::new(id, provider.span),
+            RecordPartialRes::No,
+            None,
+        );
+        match res.full_res() {
+            Some(Res::Def(DefKind::Struct | DefKind::TyAlias, def_id)) => {
+                self.r.current_owner.measurements.insert(attr.id, (def_id, region));
+            }
+            Some(Res::Err) => {}
+            _ => {
+                self.r.dcx().span_err(provider.span, "expected a measurement provider struct");
+            }
+        }
     }
     fn visit_item(&mut self, item: &'ast Item) {
         let prev = replace(&mut self.diag_metadata.current_item, Some(item));

@@ -2042,6 +2042,7 @@ impl<'a> Parser<'a> {
     fn parse_expr_builtin(&mut self) -> PResult<'a, Box<Expr>> {
         self.parse_builtin(|this, lo, ident| {
             Ok(match ident.name {
+                sym::measured => Some(this.parse_expr_measured(lo)?),
                 sym::offset_of => Some(this.parse_expr_offset_of(lo)?),
                 sym::type_ascribe => Some(this.parse_expr_type_ascribe(lo)?),
                 sym::wrap_binder => {
@@ -2085,6 +2086,29 @@ impl<'a> Parser<'a> {
         self.expect(exp!(CloseParen))?;
 
         ret
+    }
+
+    fn parse_expr_measured(&mut self, lo: Span) -> PResult<'a, Box<Expr>> {
+        let path = self.parse_path(PathStyle::Mod)?;
+        let provider = self.mk_ty(path.span, TyKind::Path(None, path));
+        self.expect(exp!(Comma))?;
+        let start = self.token.span;
+        let (qself, path) = if self.eat_lt() {
+            let (qself, path) = self.parse_qpath(PathStyle::Expr)?;
+            (Some(qself), path)
+        } else {
+            (None, self.parse_path(PathStyle::Expr)?)
+        };
+        let target = self.mk_expr(start.to(self.prev_token.span), ExprKind::Path(qself, path));
+        let region = if self.eat(exp!(Comma)) && !self.check(exp!(CloseParen)) {
+            let ident = self.parse_ident()?;
+            let _ = self.eat(exp!(Comma));
+            Some(ident)
+        } else {
+            None
+        };
+        let kind = ExprKind::Measured(provider, target, region);
+        Ok(self.mk_expr(lo.to(self.token.span), kind))
     }
 
     /// Built-in macro for `offset_of!` expressions.
@@ -4528,6 +4552,7 @@ impl MutVisitor for CondChecker<'_> {
             | ExprKind::Continue(_)
             | ExprKind::Ret(_)
             | ExprKind::InlineAsm(_)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(_, _)
             | ExprKind::MacCall(_)
             | ExprKind::Struct(_)

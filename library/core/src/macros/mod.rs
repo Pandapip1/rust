@@ -1,3 +1,14 @@
+#[doc = "Returns the provider's result for the emitted function or a named loop in it."]
+#[macro_export]
+#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
+#[allow_internal_unstable(builtin_syntax)]
+#[diagnostic::opaque]
+macro_rules! measured {
+    ($($args:tt)*) => {
+        builtin # measured($($args)*)
+    };
+}
+
 #[doc = include_str!("panic.md")]
 #[macro_export]
 #[rustc_builtin_macro(core_panic)]

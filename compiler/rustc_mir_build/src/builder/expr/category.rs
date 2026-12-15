@@ -73,6 +73,7 @@ impl Category {
             // `Rvalue::Reborrow`. Its source may be a place, but the reborrow
             // expression itself does not denote an assignable place.
             | ExprKind::Reborrow { .. }
+            | ExprKind::Measured(_)
             | ExprKind::ThreadLocalRef(_)
             | ExprKind::WrapUnsafeBinder { .. } => Some(Category::Rvalue(RvalueFunc::AsRvalue)),
 

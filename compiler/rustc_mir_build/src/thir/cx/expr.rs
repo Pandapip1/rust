@@ -102,14 +102,12 @@ impl<'tcx> ThirBuildCx<'tcx> {
             match span.desugaring_kind() {
                 // `for` loop desugaring puts us pretty deep down the HIR tree
                 Some(DesugaringKind::ForLoop) => {
-                    let arm = self.tcx.parent_hir_node(hir_expr.hir_id).expect_arm();
-                    let expr = self.tcx.parent_hir_node(arm.hir_id).expect_expr();
-                    std::assert_matches!(expr.kind, hir::ExprKind::Match(..));
-                    // ignore async for loops
-                    if let hir::Node::Expr(expr) = self.tcx.parent_hir_node(expr.hir_id) {
-                        std::assert_matches!(expr.kind, hir::ExprKind::DropTemps(..));
-                        attrs = parsed_attrs(expr.hir_id, self.tcx)
-                    }
+                    let (id, _) = self.tcx.hir_parent_iter(hir_expr.hir_id).find(|(_, node)| {
+                        matches!(node, hir::Node::Expr(expr)
+                            if matches!(expr.kind, hir::ExprKind::DropTemps(..))
+                                && expr.span.desugaring_kind() == Some(DesugaringKind::ForLoop))
+                    }).expect("a desugared for loop must have a temporary scope");
+                    attrs = parsed_attrs(id, self.tcx);
                 }
                 // For loops defined with `loop` and `while`, the expr already has the attrs
                 Some(DesugaringKind::WhileLoop) | None => {
@@ -878,6 +876,14 @@ impl<'tcx> ThirBuildCx<'tcx> {
                 line_spans: asm.line_spans,
             })),
 
+            hir::ExprKind::Measured(provider, target, region) => {
+                ExprKind::Measured(Box::new(mir::Measurement {
+                    provider: self.typeck_results.node_type(provider.hir_id),
+                    target: self.typeck_results.expr_ty(target),
+                    region,
+                    result: expr_ty,
+                }))
+            }
             hir::ExprKind::OffsetOf(_, _) => {
                 let offset_of_intrinsic = tcx.require_lang_item(LangItem::OffsetOf, expr.span);
                 let mk_u32_kind = |val: u32| ExprKind::NonHirLiteral {

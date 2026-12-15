@@ -6,11 +6,13 @@
 //! item.
 
 use std::cell::Cell;
+use std::collections::hash_map::Entry;
 use std::slice;
 
 use rustc_abi::ExternAbi;
 use rustc_ast::{AttrStyle, MetaItemKind, ast};
 use rustc_attr_parsing::AttributeParser;
+use rustc_data_structures::fx::FxHashMap;
 use rustc_data_structures::thin_vec::ThinVec;
 use rustc_errors::{DiagCtxtHandle, IntoDiagArg, MultiSpan, msg};
 use rustc_feature::BUILTIN_ATTRIBUTE_MAP;
@@ -21,7 +23,7 @@ use rustc_hir::attrs::{
     OptimizeAttr, ReprAttr,
 };
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::LocalModId;
+use rustc_hir::def_id::{DefId, LocalDefId, LocalModId};
 use rustc_hir::intravisit::{self, Visitor};
 use rustc_hir::{
     self as hir, Attribute, CRATE_HIR_ID, Constness, FnSig, ForeignItem, GenericParam,
@@ -100,6 +102,7 @@ impl IntoDiagArg for ProcMacroKind {
 
 struct CheckAttrVisitor<'tcx> {
     tcx: TyCtxt<'tcx>,
+    measurements: FxHashMap<(LocalDefId, DefId, Option<Ident>), Span>,
 
     // Whether or not this visitor should abort after finding errors
     abort: Cell<bool>,
@@ -112,7 +115,7 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
 
     /// Checks any attribute.
     fn check_attributes(
-        &self,
+        &mut self,
         hir_id: HirId,
         span: Span,
         target: Target,
@@ -168,7 +171,7 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
     ///
     /// This is a separate function to help with comprehensibility and rustfmt-ability.
     fn check_one_parsed_attribute(
-        &self,
+        &mut self,
         hir_id: HirId,
         span: Span,
         target: Target,
@@ -226,6 +229,28 @@ impl<'tcx> CheckAttrVisitor<'tcx> {
             }
             AttributeKind::OnTypeError { directive, .. } => {
                 self.check_diagnostic_on_type_error(hir_id, directive.as_deref())
+            }
+            AttributeKind::Measure { provider, region, span } => {
+                let Some(provider) = self.tcx.measurement_provider(*provider) else {
+                    self.dcx().span_err(*span, "expected a measurement provider");
+                    return;
+                };
+                let owner = if region.is_some() {
+                    self.tcx.hir_enclosing_body_owner(hir_id)
+                } else {
+                    hir_id.owner.def_id
+                };
+                match self.measurements.entry((owner, provider, *region)) {
+                    Entry::Vacant(entry) => {
+                        entry.insert(*span);
+                    }
+                    Entry::Occupied(entry) => {
+                        let first = *entry.get();
+                        let mut err = self.dcx().struct_span_err(*span, "duplicate measurement");
+                        err.span_label(first, "first declared here for this provider");
+                        err.emit();
+                    }
+                }
             }
             AttributeKind::Linkage(_linkage, span) => {
                 self.check_linkage(*span, hir_id, target, item)
@@ -1769,7 +1794,11 @@ fn check_non_exported_macro_for_invalid_attrs(tcx: TyCtxt<'_>, item: &Item<'_>) 
 }
 
 fn check_mod_attrs(tcx: TyCtxt<'_>, module_def_id: LocalModId) {
-    let check_attr_visitor = &mut CheckAttrVisitor { tcx, abort: Cell::new(false) };
+    let check_attr_visitor = &mut CheckAttrVisitor {
+        tcx,
+        measurements: FxHashMap::default(),
+        abort: Cell::new(false),
+    };
     tcx.hir_visit_item_likes_in_module(module_def_id, check_attr_visitor);
     if module_def_id.to_local_def_id().is_top_level_module() {
         check_attr_visitor.check_attributes(CRATE_HIR_ID, DUMMY_SP, Target::Mod, None);

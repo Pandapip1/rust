@@ -447,7 +447,7 @@ impl<'tcx> Validator<'_, 'tcx> {
 
             Rvalue::Discriminant(place) => self.validate_place(place.as_ref())?,
 
-            Rvalue::ThreadLocalRef(_) => return Err(Unpromotable),
+            Rvalue::Measured(_) | Rvalue::ThreadLocalRef(_) => return Err(Unpromotable),
 
             // ptr-to-int casts are not possible in consts and thus not promotable
             Rvalue::Cast(CastKind::PointerExposeProvenance, _, _) => return Err(Unpromotable),

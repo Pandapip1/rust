@@ -1058,6 +1058,8 @@ macro_rules! common_visitor_and_walkers {
                     visit_visitable!($($mut)? vis, asm),
                 ExprKind::FormatArgs(f) =>
                     visit_visitable!($($mut)? vis, f),
+                ExprKind::Measured(provider, target, region) =>
+                    visit_visitable!($($mut)? vis, provider, target, region),
                 ExprKind::OffsetOf(container, fields) =>
                     visit_visitable!($($mut)? vis, container, fields),
                 ExprKind::Yield(kind) =>

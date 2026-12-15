@@ -793,6 +793,18 @@ impl<'a> State<'a> {
                 self.end(ib);
                 self.pclose();
             }
+            ast::ExprKind::Measured(provider, target, region) => {
+                self.word("builtin # measured");
+                self.popen();
+                self.print_type(provider);
+                self.word_space(",");
+                self.print_expr(target, FixupContext::default());
+                if let Some(ident) = region {
+                    self.word_space(",");
+                    self.print_ident(*ident);
+                }
+                self.pclose();
+            }
             ast::ExprKind::OffsetOf(container, fields) => {
                 self.word("builtin # offset_of");
                 self.popen();

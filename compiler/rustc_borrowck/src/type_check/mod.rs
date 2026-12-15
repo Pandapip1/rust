@@ -1701,6 +1701,7 @@ impl<'a, 'tcx> Visitor<'tcx> for TypeChecker<'a, 'tcx> {
             | Rvalue::CopyForDeref(_)
             | Rvalue::BinaryOp(..)
             | Rvalue::RawPtr(..)
+            | Rvalue::Measured(_)
             | Rvalue::ThreadLocalRef(..)
             | Rvalue::Discriminant(..) => {}
         }
@@ -2270,6 +2271,7 @@ impl<'a, 'tcx> TypeChecker<'a, 'tcx> {
     fn rvalue_user_ty(&self, rvalue: &Rvalue<'tcx>) -> Option<UserTypeAnnotationIndex> {
         match rvalue {
             Rvalue::Use(..)
+            | Rvalue::Measured(_)
             | Rvalue::ThreadLocalRef(..)
             | Rvalue::Repeat(..)
             | Rvalue::Ref(..)

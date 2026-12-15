@@ -26,6 +26,7 @@ use rustc_apfloat::Float;
 use rustc_apfloat::ieee::{Double, Half, Quad, Single};
 use rustc_data_structures::fx::FxHashMap;
 use rustc_data_structures::sorted_map::SortedIndexMultiMap;
+use rustc_data_structures::thin_vec::ThinVec;
 use rustc_errors::ErrorGuaranteed;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::LocalDefId;
@@ -196,6 +197,7 @@ struct Builder<'a, 'tcx> {
     /// The vector of all scopes that we have created thus far;
     /// we track this for debuginfo later.
     source_scopes: IndexVec<SourceScope, SourceScopeData<'tcx>>,
+    measurement_regions: ThinVec<MeasurementRegion>,
     source_scope: SourceScope,
 
     /// The guard-context: each time we build the guard expression for
@@ -788,6 +790,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             scopes: scope::Scopes::new(),
             block_context: BlockContext::new(),
             source_scopes: IndexVec::new(),
+            measurement_regions: ThinVec::new(),
             source_scope: OUTERMOST_SOURCE_SCOPE,
             guard_context: vec![],
             fixed_temps: Default::default(),
@@ -805,6 +808,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         assert_eq!(builder.cfg.start_new_block(), START_BLOCK);
         assert_eq!(builder.new_source_scope(span, lint_level), OUTERMOST_SOURCE_SCOPE);
         builder.source_scopes[OUTERMOST_SOURCE_SCOPE].parent_scope = None;
+        for attr in tcx.hir_attrs(hir_id) {
+            if let hir::Attribute::Parsed(kind) = attr {
+                builder.record_measurement(kind, OUTERMOST_SOURCE_SCOPE);
+            }
+        }
 
         builder
     }
@@ -823,10 +831,19 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             self.coroutine.clone(),
             None,
         );
+        body.measurement_regions = self.measurement_regions.clone();
         body.coverage_info_hi = self.coverage_info.as_ref().map(|b| b.as_done());
 
         let writer = pretty::MirWriter::new(self.tcx);
         writer.write_mir_fn(&body, &mut std::io::stdout()).unwrap();
+    }
+
+    fn record_measurement(&mut self, kind: &hir::attrs::AttributeKind, scope: SourceScope) {
+        if let hir::attrs::AttributeKind::Measure { provider, region, span } = *kind
+            && let Some(provider) = self.tcx.measurement_provider(provider)
+        {
+            self.measurement_regions.push(MeasurementRegion { scope, provider, region, span });
+        }
     }
 
     fn finish(self) -> Body<'tcx> {
@@ -842,6 +859,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             self.coroutine,
             None,
         );
+        body.measurement_regions = self.measurement_regions;
         body.coverage_info_hi = self.coverage_info.map(|b| b.into_done());
 
         let writer = pretty::MirWriter::new(self.tcx);

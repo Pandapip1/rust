@@ -164,6 +164,7 @@ impl<'sess> AttributeParser<'sess> {
             target,
             OmitDoc::Skip,
             std::convert::identity,
+            |_| None,
             |lint_id, span, kind| {
                 sess.psess.dyn_buffer_lint_sess(lint_id.lint, span, target_node_id, kind.0)
             },
@@ -320,6 +321,7 @@ impl<'sess> AttributeParser<'sess> {
         target: Target,
         omit_doc: OmitDoc,
         lower_span: impl Copy + Fn(Span) -> Span,
+        measurement: impl Fn(ast::AttrId) -> Option<(rustc_span::def_id::DefId, Option<rustc_span::Ident>)>,
         mut emit_lint: impl FnMut(LintId, MultiSpan, EmitAttribute),
     ) -> Vec<Attribute> {
         let mut attributes = Vec::new();
@@ -370,7 +372,38 @@ impl<'sess> AttributeParser<'sess> {
                         n.item.path.segments.iter().map(|seg| seg.ident.name).collect::<Vec<_>>();
                     let inner_span = lower_span(n.item.span);
 
-                    if let Some(accept) = ATTRIBUTE_PARSERS.accepters.get(parts.as_slice()) {
+                    if parts == [sym::measure] {
+                        self.check_attribute_safety(
+                            &attr_path,
+                            inner_span,
+                            n.item.unsafety,
+                            AttributeSafety::Normal,
+                            &mut emit_lint,
+                        );
+                        let loop_target = matches!(target, Target::ForLoop | Target::Loop | Target::While);
+                        if !loop_target && !matches!(target, Target::Fn | Target::Method(_)) {
+                            self.should_emit.emit_err(self.dcx().struct_span_err(
+                                attr_span,
+                                "only functions and loops can be measured",
+                            ));
+                            continue;
+                        }
+                        let Some((provider, region)) = measurement(attr.id) else { continue };
+                        if loop_target != region.is_some() {
+                            let message = if loop_target {
+                                "a measured loop requires a name"
+                            } else {
+                                "only a measured loop takes a name"
+                            };
+                            self.should_emit.emit_err(self.dcx().struct_span_err(attr_span, message));
+                            continue;
+                        }
+                        attributes.push(Attribute::Parsed(AttributeKind::Measure {
+                            provider,
+                            region: region.map(|i| rustc_span::Ident::new(i.name, lower_span(i.span))),
+                            span: attr_span,
+                        }));
+                    } else if let Some(accept) = ATTRIBUTE_PARSERS.accepters.get(parts.as_slice()) {
                         self.check_attribute_safety(
                             &attr_path,
                             inner_span,
@@ -566,6 +599,7 @@ impl<'sess> AttributeParser<'sess> {
             // be in the parser list.
             &[sym::cfg],
             &[sym::cfg_attr],
+            &[sym::measure],
         ];
 
         ATTRIBUTE_PARSERS.accepters.contains_key(path) || SPECIAL_ATTRIBUTES.contains(&path)

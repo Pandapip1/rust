@@ -435,6 +435,7 @@ impl<'mir, 'tcx> ConstPropagator<'mir, 'tcx> {
 
                 return None;
             }
+            Rvalue::Measured(_) => return None,
             Rvalue::ThreadLocalRef(def_id) => {
                 trace!("skipping ThreadLocalRef({:?})", def_id);
 
@@ -548,7 +549,7 @@ impl<'mir, 'tcx> ConstPropagator<'mir, 'tcx> {
         trace!(?layout);
 
         let val: Value<'_> = match *rvalue {
-            ThreadLocalRef(_) => return None,
+            Measured(_) | ThreadLocalRef(_) => return None,
 
             Use(ref operand, _) | WrapUnsafeBinder(ref operand, _) => {
                 self.eval_operand(operand)?.into()

@@ -1607,6 +1607,7 @@ impl Expr {
             | ExprKind::MacCall(..)
             | ExprKind::Match(..)
             | ExprKind::MethodCall(..)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::Paren(..)
             | ExprKind::Path(..)
@@ -1860,6 +1861,8 @@ pub enum ExprKind {
 
     /// Output of the `asm!()` macro.
     InlineAsm(Box<InlineAsm>),
+
+    Measured(Box<Ty>, Box<Expr>, Option<Ident>),
 
     /// An `offset_of` expression (e.g., `builtin # offset_of(Struct, field)`).
     ///

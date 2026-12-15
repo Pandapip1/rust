@@ -476,6 +476,7 @@ impl<'a, 'tcx> ConstAnalysis<'a, 'tcx> {
                 return ValueOrPlace::TOP;
             }
             Rvalue::Repeat(..)
+            | Rvalue::Measured(_)
             | Rvalue::ThreadLocalRef(..)
             | Rvalue::Cast(..)
             | Rvalue::BinaryOp(..)

@@ -35,6 +35,19 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let this = self; // See "LET_THIS_SELF".
         let expr = &this.thir[expr_id];
         let expr_span = expr.span;
+        let enclosing_scope = if let Some(attrs) = this.thir.attributes.get(&expr_id)
+            && attrs.iter().any(|attr| matches!(attr, hir::attrs::AttributeKind::Measure { .. }))
+        {
+            let parent = this.source_scope;
+            let scope = this.new_source_scope(expr_span, LintLevel::Inherited);
+            this.source_scope = scope;
+            for attr in attrs {
+                this.record_measurement(attr, scope);
+            }
+            Some(parent)
+        } else {
+            None
+        };
         let source_info = this.source_info(expr_span);
 
         let expr_is_block_or_scope =
@@ -892,6 +905,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             | ExprKind::NonHirLiteral { .. }
             | ExprKind::ZstLiteral { .. }
             | ExprKind::ConstParam { .. }
+            | ExprKind::Measured(_)
             | ExprKind::ThreadLocalRef(_)
             | ExprKind::StaticRef { .. }
             | ExprKind::WrapUnsafeBinder { .. } => {
@@ -928,6 +942,9 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             assert!(popped.is_some());
         }
 
+        if let Some(parent) = enclosing_scope {
+            this.source_scope = parent;
+        }
         block_and
     }
 

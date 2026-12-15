@@ -24,7 +24,8 @@ use rustc_index::bit_set::DenseBitSet;
 use rustc_index::{Idx, IndexSlice, IndexVec};
 use rustc_macros::{StableHash, TyDecodable, TyEncodable, TypeFoldable, TypeVisitable};
 use rustc_serialize::{Decodable, Encodable};
-use rustc_span::{DUMMY_SP, Span, Spanned, Symbol};
+use rustc_span::{DUMMY_SP, Ident, Span, Spanned, Symbol};
+use thin_vec::ThinVec;
 use tracing::{debug, trace};
 
 pub use self::query::*;
@@ -201,6 +202,14 @@ pub enum MentionedItem<'tcx> {
     Closure(Ty<'tcx>),
 }
 
+#[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
+pub struct MeasurementRegion {
+    pub scope: SourceScope,
+    pub provider: DefId,
+    pub region: Option<Ident>,
+    pub span: Span,
+}
+
 /// The lowered representation of a single function.
 #[derive(Clone, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
 pub struct Body<'tcx> {
@@ -223,6 +232,7 @@ pub struct Body<'tcx> {
     /// A list of source scopes; these are referenced by statements
     /// and used for debuginfo. Indexed by a `SourceScope`.
     pub source_scopes: IndexVec<SourceScope, SourceScopeData<'tcx>>,
+    pub measurement_regions: ThinVec<MeasurementRegion>,
 
     /// Additional information carried by a MIR body when it is lowered from a coroutine.
     ///
@@ -357,6 +367,7 @@ impl<'tcx> Body<'tcx> {
             source,
             basic_blocks: BasicBlocks::new(basic_blocks),
             source_scopes,
+            measurement_regions: ThinVec::new(),
             coroutine,
             local_decls,
             user_type_annotations,
@@ -388,6 +399,7 @@ impl<'tcx> Body<'tcx> {
             source: MirSource::item(CRATE_DEF_ID.to_def_id()),
             basic_blocks: BasicBlocks::new(basic_blocks),
             source_scopes: IndexVec::new(),
+            measurement_regions: ThinVec::new(),
             coroutine: None,
             local_decls: IndexVec::new(),
             user_type_annotations: IndexVec::new(),

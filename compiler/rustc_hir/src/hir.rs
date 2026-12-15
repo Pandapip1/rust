@@ -2265,6 +2265,7 @@ impl Expr<'_> {
             | ExprKind::Loop(..)
             | ExprKind::Match(..)
             | ExprKind::MethodCall(..)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::Path(..)
             | ExprKind::Repeat(..)
@@ -2337,6 +2338,7 @@ impl Expr<'_> {
             | ExprKind::Loop(..)
             | ExprKind::Assign(..)
             | ExprKind::InlineAsm(..)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(..)
             | ExprKind::AssignOp(..)
             | ExprKind::Lit(_)
@@ -2399,9 +2401,11 @@ impl Expr<'_> {
 
     pub fn can_have_side_effects(&self) -> bool {
         match self.peel_drop_temps().kind {
-            ExprKind::Path(_) | ExprKind::Lit(_) | ExprKind::OffsetOf(..) | ExprKind::Use(..) => {
-                false
-            }
+            ExprKind::Path(_)
+            | ExprKind::Lit(_)
+            | ExprKind::Measured(..)
+            | ExprKind::OffsetOf(..)
+            | ExprKind::Use(..) => false,
             ExprKind::Type(base, _)
             | ExprKind::Unary(_, base)
             | ExprKind::Field(base, _)
@@ -2679,6 +2683,8 @@ pub enum ExprKind<'hir> {
 
     /// Inline assembly (from `asm!`), with its outputs and inputs.
     InlineAsm(&'hir InlineAsm<'hir>),
+
+    Measured(&'hir Ty<'hir>, &'hir Expr<'hir>, Option<Ident>),
 
     /// Field offset (`offset_of!`)
     OffsetOf(&'hir Ty<'hir>, &'hir [Ident]),

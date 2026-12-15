@@ -348,6 +348,7 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
                 self.deferred_asm_checks.borrow_mut().push((asm, expr.hir_id));
                 self.check_expr_asm(asm, expr.span)
             }
+            ExprKind::Measured(provider, target, _) => self.check_expr_measured(provider, target),
             ExprKind::OffsetOf(container, fields) => {
                 self.check_expr_offset_of(container, fields, expr)
             }
@@ -3796,6 +3797,40 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         }
 
         if diverge { self.tcx.types.never } else { self.tcx.types.unit }
+    }
+
+    fn check_expr_measured(
+        &self,
+        provider: &'tcx hir::Ty<'tcx>,
+        target: &'tcx hir::Expr<'tcx>,
+    ) -> Ty<'tcx> {
+        let tcx = self.tcx;
+        let target_ty = self.check_expr(target);
+        let provider_ty = self.lower_ty(provider).normalized;
+        if target_ty.references_error() {
+            return target_ty;
+        }
+        if !matches!(
+            *target_ty.kind(),
+            ty::FnDef(id, _) if matches!(tcx.def_kind(id), DefKind::Fn | DefKind::AssocFn)
+        ) {
+            let error = self.dcx().span_err(target.span, "expected a function item");
+            return Ty::new_error(tcx, error);
+        }
+        if provider_ty.references_error() {
+            return provider_ty;
+        }
+        if !matches!(provider_ty.kind(), ty::Adt(adt, _) if find_attr!(tcx, adt.did(), Measurement)) {
+            let error = self.dcx().span_err(provider.span, "expected a measurement provider");
+            return Ty::new_error(tcx, error);
+        }
+        let measurement = tcx.require_lang_item(LangItem::Measurement, provider.span);
+        self.require_type_meets(provider_ty, provider.span, ObligationCauseCode::Misc, measurement);
+        let result = tcx.require_lang_item(LangItem::MeasurementResult, provider.span);
+        self.normalize(
+            provider.span,
+            Unnormalized::new(Ty::new_projection(tcx, ty::IsRigid::No, result, [provider_ty])),
+        )
     }
 
     fn check_expr_offset_of(
