@@ -1101,6 +1101,7 @@ pub trait ResolverExpand {
     /// we generated proc macros harnesses, so that we can map
     /// HIR proc macros items back to their harness items.
     fn declare_proc_macro(&mut self, id: NodeId);
+    fn declare_measurement_provider(&mut self, id: NodeId);
 
     fn append_stripped_cfg_item(
         &mut self,

@@ -799,6 +799,14 @@ define_output_types! {
         is_text: true,
         compatible_with_cgus_and_single_output: false
     },
+    MeasurementInterface => {
+        shorthand: "measurement-interface",
+        extension: "measurement.rmeta",
+        description: "Generates target type metadata for a measurement provider",
+        default_filename: "libCRATE_NAME.measurement.rmeta",
+        is_text: false,
+        compatible_with_cgus_and_single_output: true
+    },
     Metadata => {
         shorthand: "metadata",
         extension: "rmeta",
@@ -917,7 +925,7 @@ impl OutputTypes {
             | OutputType::Mir
             | OutputType::Object
             | OutputType::Exe => true,
-            OutputType::Metadata | OutputType::DepInfo => false,
+            OutputType::MeasurementInterface | OutputType::Metadata | OutputType::DepInfo => false,
         })
     }
 
@@ -930,6 +938,7 @@ impl OutputTypes {
             | OutputType::LlvmAssembly
             | OutputType::Mir
             | OutputType::Metadata
+            | OutputType::MeasurementInterface
             | OutputType::Object
             | OutputType::DepInfo => false,
             OutputType::Exe => true,
@@ -1253,7 +1262,7 @@ impl OutputFilenames {
     fn output_path(&self, flavor: OutputType) -> PathBuf {
         let extension = flavor.extension();
         match flavor {
-            OutputType::Metadata => {
+            OutputType::Metadata | OutputType::MeasurementInterface => {
                 debug!("using crate_name={} for {extension}", self.crate_stem);
                 self.out_directory.join(format!("lib{}.{}", self.crate_stem, extension))
             }

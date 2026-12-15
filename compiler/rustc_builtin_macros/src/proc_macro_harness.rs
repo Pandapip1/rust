@@ -38,6 +38,7 @@ enum ProcMacro {
 
 struct CollectProcMacros<'a> {
     macros: Vec<ProcMacro>,
+    providers: Vec<ast::NodeId>,
     in_root: bool,
     dcx: DiagCtxtHandle<'a>,
     session: &'a Session,
@@ -59,8 +60,16 @@ pub fn inject(
     let ecfg = ExpansionConfig::default(sym::proc_macro, features);
     let mut cx = ExtCtxt::new(sess, ecfg, resolver, None);
 
+    let measurement_interface = sess.opts.output_types.contains_key(
+        &rustc_session::config::OutputType::MeasurementInterface,
+    );
+    if measurement_interface && !is_proc_macro_crate {
+        dcx.err("measurement-interface output requires a proc-macro crate");
+        return;
+    }
     let mut collect = CollectProcMacros {
         macros: Vec::new(),
+        providers: Vec::new(),
         in_root: true,
         dcx,
         session: sess,
@@ -82,6 +91,14 @@ pub fn inject(
         return;
     }
 
+    for provider in collect.providers {
+        cx.resolver.declare_measurement_provider(provider);
+    }
+    if measurement_interface && !sess.opts.output_types.should_codegen()
+        && !sess.opts.output_types.contains_key(&rustc_session::config::OutputType::Metadata)
+    {
+        return;
+    }
     let decls = mk_decls(&mut cx, &macros);
     krate.items.push(decls);
 }
@@ -171,6 +188,20 @@ impl<'a> Visitor<'a> for CollectProcMacros<'a> {
                     span: self.source_map.guess_head_span(item.span),
                 });
             }
+        }
+
+        if attr::contains_name(&item.attrs, sym::measurement) {
+            if self.is_test_crate {
+                return;
+            }
+            if let ast::ItemKind::Struct(..) = item.kind {
+                if self.is_proc_macro_crate && self.in_root && item.vis.kind.is_pub() {
+                    self.providers.push(item.id);
+                } else {
+                    self.dcx.span_err(item.span, "measurement providers must be public structs at the root of a proc-macro crate");
+                }
+            }
+            return;
         }
 
         let mut found_attr: Option<&'a ast::Attribute> = None;
