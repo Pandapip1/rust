@@ -11,6 +11,12 @@ fn main() {
         let event = format!("codegen_instance({instance})");
         assert_eq!(events.matches(&event).count(), 1, "expected one {event} in {events}");
     }
+    for instance in ["increment", "convert::<u16>"] {
+        let local = format!("codegen_instance({instance})");
+        let imported = format!("codegen_instance(owner::{instance})");
+        assert_eq!(events.matches(&local).count(), 1, "{events}");
+        assert!(!events.contains(&imported), "{events}");
+    }
     assert!(!events.contains("codegen_instance(referenced::<u64>)"), "{events}");
     cargo().current_dir("consumer").args(["check", "--bin", "names"]).run();
     let overlap = cargo()
