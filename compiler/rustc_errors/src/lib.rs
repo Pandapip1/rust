@@ -866,7 +866,16 @@ impl<'a> DiagCtxtHandle<'a> {
     }
 
     pub fn emit_artifact_notification(&self, path: &Path, artifact_type: &str) {
-        self.inner.borrow_mut().emitter.emit_artifact_notification(path, artifact_type);
+        self.emit_artifact_notification_with_exports(path, artifact_type, None);
+    }
+
+    pub fn emit_artifact_notification_with_exports(
+        &self,
+        path: &Path,
+        artifact_type: &str,
+        measurement_exports: Option<&[String]>,
+    ) {
+        self.inner.borrow_mut().emitter.emit_artifact_notification(path, artifact_type, measurement_exports);
     }
 
     pub fn emit_timing_section_start(&self, record: TimingRecord) {

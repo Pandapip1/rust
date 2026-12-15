@@ -109,8 +109,8 @@ impl Emitter for JsonEmitter {
         }
     }
 
-    fn emit_artifact_notification(&mut self, path: &Path, artifact_type: &str) {
-        let data = ArtifactNotification { artifact: path, emit: artifact_type };
+    fn emit_artifact_notification(&mut self, path: &Path, artifact_type: &str, measurement_exports: Option<&[String]>) {
+        let data = ArtifactNotification { artifact: path, emit: artifact_type, measurement_exports };
         let result = self.emit(EmitTyped::Artifact(data));
         if let Err(e) = result {
             panic!("failed to print notification: {e:?}");
@@ -259,6 +259,8 @@ struct ArtifactNotification<'a> {
     artifact: &'a Path,
     /// What kind of artifact we're emitting.
     emit: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    measurement_exports: Option<&'a [String]>,
 }
 
 #[derive(Serialize)]

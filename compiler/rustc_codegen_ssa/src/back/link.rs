@@ -402,7 +402,12 @@ pub fn link_binary(
                 }
             }
             if sess.opts.json_artifact_notifications {
-                sess.dcx().emit_artifact_notification(&out_filename, "link");
+                sess.dcx().emit_artifact_notification_with_exports(
+                    &out_filename,
+                    "link",
+                    (crate_type == CrateType::ProcMacro)
+                        .then_some(crate_info.measurement_exports.as_slice()),
+                );
             }
 
             if sess.prof.enabled()

@@ -56,7 +56,7 @@ pub trait Emitter {
 
     /// Emit a notification that an artifact has been output.
     /// Currently only supported for the JSON format.
-    fn emit_artifact_notification(&mut self, _path: &Path, _artifact_type: &str) {}
+    fn emit_artifact_notification(&mut self, _path: &Path, _artifact_type: &str, _measurement_exports: Option<&[String]>) {}
 
     /// Emit a timestamp with start/end of a timing section.
     /// Currently only supported for the JSON format.

@@ -1044,7 +1044,15 @@ impl CrateInfo {
 
         let crates = tcx.crates(());
         let n_crates = crates.len();
+        let mut measurement_exports: Vec<_> = tcx
+            .resolutions(())
+            .measurement_providers
+            .iter()
+            .map(|&id| tcx.item_name(id.to_def_id()).to_string())
+            .collect();
+        measurement_exports.sort_unstable();
         let mut info = CrateInfo {
+            measurement_exports,
             target_cpu,
             target_features: tcx.global_backend_features(()).clone(),
             crate_types,
