@@ -71,6 +71,8 @@ fn main() {
     assert_eq!(FOREIGN.1, measured!(metrics::Size, owner::convert::<u16>));
     assert_eq!(owner::increment(black_box(2)), 3);
     assert_eq!(owner::convert(black_box(5_u16)), 5);
+    assert_eq!(owner::convert(black_box(9_u32)), 9);
+    assert!(measured!(metrics::Size, owner::convert::<u32>) > 0);
     assert_eq!(owner::convert_word(black_box(8)), 8);
     assert_eq!(distinct::<u8, u16>(), std::mem::size_of::<(u8, u16)>());
     black_box(measured!(metrics::Size, referenced::<u16>));

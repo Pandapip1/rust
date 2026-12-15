@@ -7,14 +7,22 @@ fn main() {
         .args(["run", "--bin", "read"])
         .run()
         .stderr_utf8();
-    for instance in ["fold::<u32>", "fold::<u8>", "self_read", "referenced::<u16>"] {
+    for (instance, emitter) in [
+        ("fold::<u32>", "read"),
+        ("fold::<u8>", "read"),
+        ("self_read", "read"),
+        ("referenced::<u16>", "read"),
+        ("increment", "owner"),
+        ("convert::<u16>", "owner"),
+        ("convert::<u32>", "read"),
+    ] {
         let event = format!("codegen_instance({instance})");
         assert_eq!(events.matches(&event).count(), 1, "expected one {event} in {events}");
+        let emitted = format!("{event} emitting_crate={emitter} crate_id=");
+        assert_eq!(events.matches(&emitted).count(), 1, "expected {emitted} in {events}");
     }
     for instance in ["increment", "convert::<u16>"] {
-        let local = format!("codegen_instance({instance})");
         let imported = format!("codegen_instance(owner::{instance})");
-        assert_eq!(events.matches(&local).count(), 1, "{events}");
         assert!(!events.contains(&imported), "{events}");
     }
     assert!(!events.contains("codegen_instance(referenced::<u64>)"), "{events}");
