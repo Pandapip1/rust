@@ -756,6 +756,29 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
                 }
             }
 
+            mir::Rvalue::Measured(ref measurement) => {
+                let target = self.monomorphize(measurement.target);
+                let ty::FnDef(def_id, args) = *target.kind() else {
+                    bug!("expected a measured function item, found {target}");
+                };
+                let tcx = self.cx.tcx();
+                let instance = Instance::expect_resolve(
+                    tcx,
+                    self.cx.typing_env(),
+                    def_id,
+                    args,
+                    self.mir.span,
+                );
+                let key = mir::MeasurementKey::new(
+                    self.monomorphize(measurement.provider),
+                    instance,
+                    measurement.region,
+                );
+                let layout = self.cx.layout_of(self.monomorphize(measurement.result));
+                let ptr = self.cx.measurement_addr(&key.symbol(tcx), self.cx.backend_type(layout));
+                bx.load_operand(PlaceRef::new_sized(ptr, layout))
+            }
+
             mir::Rvalue::ThreadLocalRef(def_id) => {
                 assert!(bx.cx().tcx().is_static(def_id));
                 let layout = bx.layout_of(bx.cx().tcx().static_ptr_ty(def_id, bx.typing_env()));

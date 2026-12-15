@@ -56,6 +56,12 @@ fn set_global_alignment<'gcc, 'tcx>(
 }
 
 impl<'gcc, 'tcx> StaticCodegenMethods for CodegenCx<'gcc, 'tcx> {
+    fn measurement_addr(&self, symbol: &str, ty: Type<'gcc>) -> RValue<'gcc> {
+        self.get_declared_value(symbol).unwrap_or_else(|| {
+            self.declare_global(symbol, ty, GlobalKind::Imported, false, None).get_address(None)
+        })
+    }
+
     fn static_addr_of(&self, alloc: ConstAllocation<'_>, kind: Option<&str>) -> RValue<'gcc> {
         let cv = const_alloc_to_gcc(self, alloc);
         let align = alloc.inner().align;

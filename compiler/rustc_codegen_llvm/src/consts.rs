@@ -830,6 +830,12 @@ impl<'ll> CodegenCx<'ll, '_> {
 }
 
 impl<'ll> StaticCodegenMethods for CodegenCx<'ll, '_> {
+    fn measurement_addr(&self, symbol: &str, ty: &'ll Type) -> &'ll Value {
+        let global = self.declare_global(symbol, ty);
+        llvm::set_global_constant(global, true);
+        self.const_pointercast(global, self.type_ptr())
+    }
+
     /// Get a pointer to a global variable.
     ///
     /// The pointer will always be in the default address space. If global variables default to a

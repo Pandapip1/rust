@@ -202,6 +202,42 @@ pub enum MentionedItem<'tcx> {
     Closure(Ty<'tcx>),
 }
 
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, StableHash, TyEncodable, TyDecodable)]
+pub struct MeasurementKey<'tcx> {
+    pub provider: Ty<'tcx>,
+    pub target: Instance<'tcx>,
+    pub region: Option<(Symbol, rustc_span::SyntaxContext)>,
+}
+
+impl<'tcx> MeasurementKey<'tcx> {
+    pub fn new(provider: Ty<'tcx>, target: Instance<'tcx>, region: Option<Ident>) -> Self {
+        Self { provider, target, region: region.map(|id| (id.name, id.span.ctxt())) }
+    }
+
+    pub fn owner(self, tcx: TyCtxt<'tcx>) -> rustc_span::def_id::CrateNum {
+        if tcx.should_codegen_locally(self.target) {
+            rustc_span::def_id::LOCAL_CRATE
+        } else if self.target.args.non_erasable_generics().next().is_none() {
+            self.target.def_id().krate
+        } else {
+            self.target.upstream_monomorphization(tcx).expect("missing owner of measured instance")
+        }
+    }
+
+    pub fn symbol(self, tcx: TyCtxt<'tcx>) -> String {
+        use rustc_data_structures::fingerprint::Fingerprint;
+        use rustc_data_structures::stable_hash::{StableHash, StableHasher};
+
+        let owner = tcx.stable_crate_id(self.owner(tcx));
+        let fingerprint: Fingerprint = tcx.with_stable_hashing_context(|mut hcx| {
+            let mut hasher = StableHasher::new();
+            (owner, self).stable_hash(&mut hcx, &mut hasher);
+            hasher.finish()
+        });
+        format!("__rust_measurement_{}", fingerprint.to_hex())
+    }
+}
+
 #[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, StableHash, TypeFoldable, TypeVisitable)]
 pub struct MeasurementRegion {
     pub scope: SourceScope,
