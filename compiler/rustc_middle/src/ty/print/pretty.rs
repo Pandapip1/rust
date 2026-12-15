@@ -1662,6 +1662,17 @@ pub trait PrettyPrinter<'tcx>: Printer<'tcx> + fmt::Write {
                     parenthesized,
                 )?
             }
+            ty::ExprKind::Measured(region) => {
+                let query = expr.measurement_args();
+                write!(self, "measured!(")?;
+                self.pretty_print_type(query.provider)?;
+                write!(self, ", ")?;
+                self.pretty_print_type(query.target)?;
+                if let Some(name) = region {
+                    write!(self, ", {name}")?;
+                }
+                write!(self, ")")?;
+            }
             ty::ExprKind::FunctionCall => {
                 let (_, fn_def, fn_args) = expr.call_args();
 

@@ -312,6 +312,7 @@ impl<'cx, 'a> Context<'cx, 'a> {
             | ExprKind::Lit(_)
             | ExprKind::Loop(_, _, _)
             | ExprKind::MacCall(_)
+            | ExprKind::Measured(..)
             | ExprKind::OffsetOf(_, _)
             | ExprKind::Path(_, _)
             | ExprKind::Ret(_)

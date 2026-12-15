@@ -126,6 +126,7 @@ impl<'tcx> fmt::Debug for ty::consts::Expr<'tcx> {
                 let (rhs_ty, rhs) = self.unop_args();
                 write!(f, "({op:?}: ({:?}: {:?}))", rhs, rhs_ty)
             }
+            ty::ExprKind::Measured(_) => self.measurement_args().fmt(f),
             ty::ExprKind::FunctionCall => {
                 let (func_ty, func, args) = self.call_args();
                 let args = args.collect::<Vec<_>>();
