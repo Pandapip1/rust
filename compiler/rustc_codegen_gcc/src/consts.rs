@@ -7,7 +7,7 @@ use rustc_codegen_ssa::traits::{
 };
 use rustc_hir::attrs::Linkage;
 use rustc_hir::def::DefKind;
-use rustc_hir::def_id::LOCAL_CRATE;
+use rustc_hir::def_id::{CrateNum, LOCAL_CRATE};
 use rustc_log::tracing::trace;
 use rustc_middle::middle::codegen_fn_attrs::{CodegenFnAttrFlags, CodegenFnAttrs};
 use rustc_middle::mir::interpret::{
@@ -56,7 +56,8 @@ fn set_global_alignment<'gcc, 'tcx>(
 }
 
 impl<'gcc, 'tcx> StaticCodegenMethods for CodegenCx<'gcc, 'tcx> {
-    fn measurement_addr(&self, symbol: &str, ty: Type<'gcc>) -> RValue<'gcc> {
+    fn measurement_addr(&self, owner: CrateNum, symbol: &str, ty: Type<'gcc>) -> RValue<'gcc> {
+        trace!(?owner, symbol, "declare measurement");
         self.get_declared_value(symbol).unwrap_or_else(|| {
             self.declare_global(symbol, ty, GlobalKind::Imported, false, None).get_address(None)
         })

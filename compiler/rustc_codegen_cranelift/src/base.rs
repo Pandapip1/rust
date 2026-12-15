@@ -645,6 +645,23 @@ fn codegen_stmt<'tcx>(fx: &mut FunctionCx<'_, '_, 'tcx>, cur_block: Block, stmt:
                     let val = cplace.to_cvalue(fx);
                     lval.write_cvalue_transmute(fx, val)
                 }
+                Rvalue::Measured(ref query) => {
+                    let measurement = fx.monomorphize(**query);
+                    let span = stmt.source_info.span;
+                    let key = measurement.resolve(fx.tcx, fx.typing_env(), span);
+                    let symbol = key.symbol(fx.tcx);
+                    let data = fx.module.declare_data(
+                        &symbol,
+                        cranelift_module::Linkage::Import,
+                        false,
+                        false,
+                    ).unwrap_or_else(|error| {
+                        fx.tcx.dcx().span_fatal(span, format!("cannot declare measurement: {error}"))
+                    });
+                    let global = fx.module.declare_data_in_func(data, fx.bcx.func);
+                    let ptr = fx.bcx.ins().symbol_value(fx.pointer_type, global);
+                    lval.write_cvalue(fx, CValue::by_ref(Pointer::new(ptr), dest_layout));
+                }
                 Rvalue::ThreadLocalRef(def_id) => {
                     let val = crate::constant::codegen_tls_ref(fx, def_id, lval.layout());
                     lval.write_cvalue(fx, val);
