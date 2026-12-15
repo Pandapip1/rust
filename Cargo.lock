@@ -4752,6 +4752,7 @@ dependencies = [
  "indexmap",
  "itoa",
  "md-5",
+ "memchr",
  "rustc_arena",
  "rustc_data_structures",
  "rustc_hashes",
