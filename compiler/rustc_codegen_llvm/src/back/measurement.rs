@@ -241,7 +241,7 @@ fn verify_live_costs(
     if next_block.is_some() {
         return Err(format!("checking live TTI for {unit}/{name}: unrecorded block"));
     }
-    tracing::info!(target: "rustc_codegen_llvm::measurement_live_tti", %stage, %unit, function = %name,
+    tracing::info!(target: "rustc_codegen_llvm::measurement_live_tti", %stage, %unit_hex, %symbol_hex, function = %name,
         module_index = captured.module_index, queries = total, "verified live instruction costs");
     Ok(())
 }
