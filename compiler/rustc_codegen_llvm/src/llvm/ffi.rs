@@ -734,6 +734,16 @@ unsafe extern "C" {
     pub(crate) type DiagnosticHandler;
 }
 
+#[repr(C)]
+pub(crate) struct InstructionCost {
+    pub numerator: i64,
+    pub available: bool,
+}
+
+pub(crate) type ObserveIR = unsafe extern "C" fn(*mut c_void, &TargetMachine, &Module, Option<&Value>);
+pub(crate) type RecordInstructionCosts =
+    unsafe extern "C" fn(*mut c_void, usize, &[InstructionCost; 4], i64);
+
 pub(crate) type DiagnosticHandlerTy = unsafe extern "C" fn(&DiagnosticInfo, *mut c_void);
 
 pub(crate) mod debuginfo {
@@ -2412,6 +2422,23 @@ unsafe extern "C" {
         M: &'a Module,
         DisableSimplifyLibCalls: bool,
     );
+    pub(crate) fn LLVMCountBasicBlocks(function: &Value) -> c_uint;
+    pub(crate) fn LLVMGetFirstFunction(module: &Module) -> Option<&Value>;
+    pub(crate) fn LLVMGetNextFunction(function: &Value) -> Option<&Value>;
+    pub(crate) fn LLVMRustHasMeasurementOrigin(
+        module: &Module,
+        function: Option<&Value>,
+        context: *mut c_void,
+        predicate: unsafe extern "C" fn(*mut c_void, u64, u64, u64, u64) -> bool,
+        found: &mut bool,
+    ) -> LLVMRustResult;
+    pub(crate) fn LLVMRustModuleBitcode(module: &Module, buffer: &RustString);
+    pub(crate) fn LLVMRustVisitInstructionCosts(
+        target: &TargetMachine,
+        function: &Value,
+        context: *mut c_void,
+        record: RecordInstructionCosts,
+    );
     pub(crate) fn LLVMRustWriteOutputFile<'a>(
         T: &'a TargetMachine,
         PM: *mut PassManager<'a>,
@@ -2420,6 +2447,8 @@ unsafe extern "C" {
         DwoOutput: *const c_char,
         FileType: FileType,
         VerifyIR: bool,
+        observer_context: *mut c_void,
+        observe_before_isel: Option<ObserveIR>,
     ) -> LLVMRustResult;
     pub(crate) fn LLVMRustOptimize<'a>(
         M: &'a Module,
@@ -2554,6 +2583,10 @@ unsafe extern "C" {
         bytecode_len: usize,
     ) -> bool;
     pub(crate) fn LLVMRustLinkerFree<'a>(linker: &'a mut Linker<'a>);
+    pub(crate) fn LLVMRustVisitThinLTOInputs(
+        module: *const c_char, data: &ThinLTOData, context: *mut c_void,
+        visit: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+    );
     pub(crate) fn LLVMRustComputeLTOCacheKey(
         key_out: &RustString,
         mod_id: *const c_char,

@@ -472,7 +472,7 @@ fn thin_lto(
             // prev_key_map, which will force the code to be recompiled.
             let prev =
                 if path.exists() { ThinLTOKeysMap::load_from_file(&path).ok() } else { None };
-            let curr = ThinLTOKeysMap::from_thin_lto_modules(&data, &thin_modules, &module_names);
+            let curr = ThinLTOKeysMap::from_thin_lto_modules(&data, &thin_modules, &module_names, &cgcx.measurement_plan);
             (Some(path), prev, curr)
         } else {
             // If we don't compile incrementally, we don't need to load the
@@ -822,13 +822,25 @@ impl ThinLTOKeysMap {
         data: &ThinData,
         modules: &[llvm::ThinLTOModule],
         names: &[CString],
+        plans: &rustc_codegen_ssa::measurement::SourcePlans,
     ) -> Self {
+        use std::collections::BTreeSet;
+        use std::ffi::c_void;
+        unsafe extern "C" fn collect(raw: *mut c_void, bytes: *const u8, len: usize) {
+            let inputs = unsafe { &mut *raw.cast::<BTreeSet<Vec<u8>>>() };
+            inputs.insert(unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec());
+        }
         let keys = iter::zip(modules, names)
             .map(|(module, name)| {
                 let key = build_string(|rust_str| unsafe {
                     llvm::LLVMRustComputeLTOCacheKey(rust_str, module.identifier, data.0);
                 })
                 .expect("Invalid ThinLTO module key");
+                let mut inputs = BTreeSet::new();
+                unsafe { llvm::LLVMRustVisitThinLTOInputs(
+                    module.identifier, data.0, std::ptr::from_mut(&mut inputs).cast(), collect,
+                ) };
+                let key = format!("{key}.{:032x}", plans.import_key(&inputs));
                 (module_name_to_str(name).to_string(), key)
             })
             .collect();

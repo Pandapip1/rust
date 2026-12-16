@@ -49,6 +49,7 @@ pub mod codegen_attrs;
 pub mod common;
 pub mod debuginfo;
 pub mod diagnostics;
+pub mod measurement;
 pub mod meth;
 pub mod mir;
 pub mod mono_item;
@@ -115,6 +116,7 @@ impl<M> ModuleCodegen<M> {
             bytecode,
             assembly,
             llvm_ir,
+            measurement_ir: None,
             links_from_incr_cache: Vec::new(),
         }
     }
@@ -130,6 +132,7 @@ pub struct CompiledModule {
     pub bytecode: Option<PathBuf>,
     pub assembly: Option<PathBuf>, // --emit=asm
     pub llvm_ir: Option<PathBuf>,  // --emit=llvm-ir, llvm-bc is in bytecode
+    pub measurement_ir: Option<PathBuf>,
     pub links_from_incr_cache: Vec<PathBuf>,
 }
 
@@ -345,7 +348,7 @@ pub fn provide(providers: &mut Providers) {
     providers.queries.global_backend_features = |_tcx: TyCtxt<'_>, ()| vec![];
 }
 
-const RLINK_VERSION: u32 = 1;
+const RLINK_VERSION: u32 = 2;
 const RLINK_MAGIC: &[u8] = b"rustlink";
 
 impl CompiledModules {

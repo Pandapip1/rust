@@ -24,7 +24,7 @@ pub fn copy_cgu_workproduct_to_incr_comp_cache_dir(
     cgu_name: &str,
     files: &[(&'static str, &Path)],
     known_links: &[PathBuf],
-) -> (WorkProductId, WorkProduct) {
+) -> Option<(WorkProductId, WorkProduct)> {
     debug!(?cgu_name, ?files);
     assert!(sess.opts.incremental.is_some());
 
@@ -50,10 +50,13 @@ pub fn copy_cgu_workproduct_to_incr_comp_cache_dir(
         }
     }
 
+    if saved_files.len() != files.len() {
+        return None;
+    }
     let work_product = WorkProduct { cgu_name: cgu_name.to_string(), saved_files };
     debug!(?work_product);
     let work_product_id = WorkProductId::from_cgu_name(cgu_name);
-    (work_product_id, work_product)
+    Some((work_product_id, work_product))
 }
 
 /// Removes files for a given work product.

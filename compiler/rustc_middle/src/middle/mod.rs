@@ -32,6 +32,7 @@ pub mod lib_features {
         }
     }
 }
+pub mod measurement;
 pub mod privacy;
 pub mod region;
 pub mod resolve_bound_vars;

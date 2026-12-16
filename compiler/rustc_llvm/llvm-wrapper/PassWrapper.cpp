@@ -4,8 +4,10 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/Lint.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/Analysis/TargetTransformInfo.h"
 #if LLVM_VERSION_GE(22, 0)
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #endif
@@ -474,10 +476,89 @@ static CodeGenFileType fromRust(LLVMRustFileType Type) {
   }
 }
 
+using LLVMRustObserveIR = void (*)(void *, LLVMTargetMachineRef, LLVMModuleRef,
+                                   LLVMValueRef);
+
+using LLVMRustMatchOrigin = bool (*)(void *, uint64_t, uint64_t, uint64_t,
+                                     uint64_t);
+
+extern "C" LLVMRustResult LLVMRustHasMeasurementOrigin(
+    LLVMModuleRef M, LLVMValueRef Active, void *Context,
+    LLVMRustMatchOrigin Match, bool *Found) {
+  *Found = false;
+  for (const Function &F : *unwrap(M)) {
+    if (Active && &F != unwrap(Active))
+      continue;
+    for (const BasicBlock &BB : F) {
+      for (const Instruction &I : BB) {
+        const MDNode *Contributions = I.getMetadata("llvm.measurement");
+        if (!Contributions)
+          continue;
+        for (const MDOperand &Op : Contributions->operands()) {
+          const auto *Record = dyn_cast_or_null<MDNode>(Op.get());
+          if (!Record || Record->getNumOperands() != 4) {
+            LLVMRustSetLastError("expected a four-field LLVM measurement record");
+            return LLVMRustResult::Failure;
+          }
+          const auto *Instance = mdconst::dyn_extract_or_null<ConstantInt>(Record->getOperand(0));
+          const auto *Region = mdconst::dyn_extract_or_null<ConstantInt>(Record->getOperand(1));
+          if (!Instance || !Region || Instance->getBitWidth() != 128 ||
+              Region->getBitWidth() != 128) {
+            LLVMRustSetLastError("expected 128-bit measurement instance and region IDs");
+            return LLVMRustResult::Failure;
+          }
+          const uint64_t *A = Instance->getValue().getRawData();
+          const uint64_t *B = Region->getValue().getRawData();
+          *Found |= Match(Context, A[0], A[1], B[0], B[1]);
+        }
+      }
+    }
+  }
+  return LLVMRustResult::Success;
+}
+
+extern "C" void LLVMRustModuleBitcode(LLVMModuleRef ModuleValue, RustStringRef Buffer) {
+  RawRustStringOstream OS(Buffer);
+  WriteBitcodeToFile(*unwrap(ModuleValue), OS);
+}
+
+struct LLVMRustInstructionCost {
+  int64_t Numerator;
+  bool Available;
+};
+
+using LLVMRustRecordInstructionCosts =
+    void (*)(void *, size_t, const LLVMRustInstructionCost *, int64_t);
+
+extern "C" void LLVMRustVisitInstructionCosts(
+    LLVMTargetMachineRef Target, LLVMValueRef FunctionValue, void *Context,
+    LLVMRustRecordInstructionCosts Record) {
+  auto &F = *cast<Function>(unwrap(FunctionValue));
+  auto TTI = unwrap(Target)->getTargetTransformInfo(F);
+  constexpr TargetTransformInfo::TargetCostKind Kinds[] = {
+      TargetTransformInfo::TCK_RecipThroughput, TargetTransformInfo::TCK_Latency,
+      TargetTransformInfo::TCK_CodeSize, TargetTransformInfo::TCK_SizeAndLatency};
+  size_t Block = 0;
+  for (auto &BB : F) {
+    for (auto &I : BB) {
+      LLVMRustInstructionCost Costs[std::size(Kinds)] = {};
+      for (size_t Idx = 0; Idx != std::size(Kinds); ++Idx) {
+        InstructionCost Cost = TTI.getInstructionCost(&I, Kinds[Idx]);
+        if (Cost.isValid())
+          Costs[Idx] = {Cost.getNumerator(), true};
+      }
+      Record(Context, Block, Costs, InstructionCost::getDenominator());
+    }
+    ++Block;
+  }
+}
+
 extern "C" LLVMRustResult
 LLVMRustWriteOutputFile(LLVMTargetMachineRef Target, LLVMPassManagerRef PMR,
                         LLVMModuleRef M, const char *Path, const char *DwoPath,
-                        LLVMRustFileType RustFileType, bool VerifyIR) {
+                        LLVMRustFileType RustFileType, bool VerifyIR,
+                        void *ObserverContext,
+                        LLVMRustObserveIR ObserveBeforeISel) {
   llvm::legacy::PassManager *PM = unwrap<llvm::legacy::PassManager>(PMR);
   auto FileType = fromRust(RustFileType);
 
@@ -491,7 +572,32 @@ LLVMRustWriteOutputFile(LLVMTargetMachineRef Target, LLVMPassManagerRef PMR,
     return LLVMRustResult::Failure;
   }
 
+  auto *TM = unwrap(Target);
+
+  auto PreviousObserver = TM->getPreISelObserver();
+  if (ObserveBeforeISel)
+    TM->setPreISelObserver([&](const Function &F) {
+      if (PreviousObserver)
+        PreviousObserver(F);
+      ObserveBeforeISel(ObserverContext, Target, wrap(F.getParent()), wrap(&F));
+    });
+  auto RestoreObserver = make_scope_exit([&] {
+    if (ObserveBeforeISel)
+      TM->setPreISelObserver(std::move(PreviousObserver));
+  });
   auto BOS = buffer_ostream(OS);
+  auto Emit = [&](raw_pwrite_stream *DWO) {
+    if (TM->addPassesToEmitFile(*PM, BOS, DWO, FileType, !VerifyIR)) {
+      auto Error = (Twine("configure target output for ") + Path + ": " +
+                    TM->getTargetTriple().str() + " does not support the requested file type").str();
+      LLVMRustSetLastError(Error.c_str());
+      LLVMDisposePassManager(PMR);
+      return LLVMRustResult::Failure;
+    }
+    PM->run(*unwrap(M));
+    LLVMDisposePassManager(PMR);
+    return LLVMRustResult::Success;
+  };
   if (DwoPath) {
     auto DOS = raw_fd_ostream(DwoPath, EC, sys::fs::OF_None);
     EC.clear();
@@ -499,21 +605,13 @@ LLVMRustWriteOutputFile(LLVMTargetMachineRef Target, LLVMPassManagerRef PMR,
       ErrorInfo = EC.message();
     if (ErrorInfo != "") {
       LLVMRustSetLastError(ErrorInfo.c_str());
+      LLVMDisposePassManager(PMR);
       return LLVMRustResult::Failure;
     }
     auto DBOS = buffer_ostream(DOS);
-    unwrap(Target)->addPassesToEmitFile(*PM, BOS, &DBOS, FileType, !VerifyIR);
-    PM->run(*unwrap(M));
-  } else {
-    unwrap(Target)->addPassesToEmitFile(*PM, BOS, nullptr, FileType, !VerifyIR);
-    PM->run(*unwrap(M));
+    return Emit(&DBOS);
   }
-
-  // Apparently `addPassesToEmitFile` adds a pointer to our on-the-stack output
-  // stream (OS), so the only real safe place to delete this is here? Don't we
-  // wish this was written in Rust?
-  LLVMDisposePassManager(PMR);
-  return LLVMRustResult::Success;
+  return Emit(nullptr);
 }
 
 extern "C" typedef void (*LLVMRustSelfProfileBeforePassCallback)(
@@ -1548,6 +1646,17 @@ extern "C" LLVMModuleRef LLVMRustParseBitcodeForLTO(LLVMContextRef Context,
 // of access globals, etc).
 // The precise details are determined by LLVM in `computeLTOCacheKey`, which is
 // used during the normal linker-plugin incremental thin-LTO process.
+extern "C" void LLVMRustVisitThinLTOInputs(
+    const char *ModId, LLVMRustThinLTOData *Data, void *Context,
+    void (*Visit)(void *, const uint8_t *, size_t)) {
+  auto Add = [&](StringRef Name) {
+    Visit(Context, reinterpret_cast<const uint8_t *>(Name.data()), Name.size());
+  };
+  Add(ModId);
+  for (StringRef Source : Data->ImportLists.lookup(ModId).getSourceModules())
+    Add(Source);
+}
+
 extern "C" void LLVMRustComputeLTOCacheKey(RustStringRef KeyOut,
                                            const char *ModId,
                                            LLVMRustThinLTOData *Data) {

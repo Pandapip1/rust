@@ -70,6 +70,7 @@ pub(crate) fn write_measurement_data<'tcx>(
         llvm::FileType::ObjectFile,
         &tcx.prof,
         tcx.sess.verify_llvm_ir(),
+        None,
     );
     Some(module.into_compiled_module(true, false, false, false, false, outputs))
 }
@@ -84,6 +85,7 @@ fn write_output_file<'ll>(
     file_type: llvm::FileType,
     self_profiler_ref: &SelfProfilerRef,
     verify_llvm_ir: bool,
+    observer: Option<&mut super::measurement::Observer<'_>>,
 ) {
     debug!("write_output_file output={:?} dwo_output={:?}", output, dwo_output);
     let output_c = path_to_c_string(output);
@@ -93,6 +95,14 @@ fn write_output_file<'ll>(
         dwo_output_c.as_ptr()
     } else {
         std::ptr::null()
+    };
+    let (observer_context, before_isel) = match observer {
+        Some(observer) => {
+            let callback = super::measurement::observe as llvm::ObserveIR;
+            let before_isel = (!observer.plan.before_isel.is_empty()).then_some(callback);
+            (std::ptr::from_mut(observer).cast(), before_isel)
+        }
+        None => (std::ptr::null_mut(), None),
     };
     let result = unsafe {
         let pm = llvm::LLVMCreatePassManager();
@@ -106,6 +116,8 @@ fn write_output_file<'ll>(
             dwo_output_ptr,
             file_type,
             verify_llvm_ir,
+            observer_context,
+            before_isel,
         )
     };
 
@@ -908,6 +920,7 @@ pub(crate) unsafe fn llvm_optimize(
                 llvm::FileType::ObjectFile,
                 prof,
                 true,
+                None,
             );
             // We ignore cgcx.save_temps here and unconditionally always keep our `device.bin` artifact.
             // Otherwise, recompiling the host code would fail since we deleted that device artifact
@@ -1013,6 +1026,7 @@ pub(crate) fn codegen(
     module: ModuleCodegen<ModuleLlvm>,
     config: &ModuleConfig,
 ) -> CompiledModule {
+    let mut observer = super::measurement::Observer::new(&cgcx.measurement_plan.all);
     let _timer = prof.generic_activity_with_arg("LLVM_module_codegen", &*module.name);
 
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
@@ -1029,6 +1043,10 @@ pub(crate) fn codegen(
             &module,
             CodegenDiagnosticsStage::Codegen,
         );
+
+        if !cgcx.use_linker_plugin_lto || matches!(config.emit_obj, EmitObj::ObjectCode(_)) {
+            observer.optimized(tm.raw(), llmod);
+        }
 
         if cgcx.msvc_imps_needed {
             create_msvc_imps(cgcx, llcx, llmod);
@@ -1143,7 +1161,11 @@ pub(crate) fn codegen(
                 llvm::FileType::AssemblyFile,
                 prof,
                 config.verify_llvm_ir,
+                if matches!(config.emit_obj, EmitObj::ObjectCode(_)) { None } else { Some(&mut observer) },
             );
+            if !matches!(config.emit_obj, EmitObj::ObjectCode(_)) {
+                observer.complete_selector();
+            }
         }
 
         match config.emit_obj {
@@ -1176,7 +1198,9 @@ pub(crate) fn codegen(
                     llvm::FileType::ObjectFile,
                     prof,
                     config.verify_llvm_ir,
+                    Some(&mut observer),
                 );
+                observer.complete_selector();
             }
 
             EmitObj::Bitcode => {
@@ -1209,14 +1233,26 @@ pub(crate) fn codegen(
         && cgcx.target_can_use_split_dwarf
         && cgcx.split_debuginfo != SplitDebuginfo::Off
         && cgcx.split_dwarf_kind == SplitDwarfKind::Split;
-    module.into_compiled_module(
+    let observations = observer.finish().unwrap_or_else(|error| dcx.fatal(error));
+    let observation_file = if !cgcx.measurement_plan.all.optimized.is_empty() || !cgcx.measurement_plan.all.before_isel.is_empty() {
+        let path = cgcx.output_filenames.temp_path_ext_for_cgu("measurement-ir", &module.name);
+        rustc_codegen_ssa::measurement::write_observations(&path, &observations).unwrap_or_else(|error| {
+            dcx.fatal(format!("writing measurement observations to {}: {error}", path.display()))
+        });
+        Some(path)
+    } else {
+        None
+    };
+    let mut compiled = module.into_compiled_module(
         config.emit_obj != EmitObj::None,
         dwarf_object_emitted,
         config.emit_bc,
         config.emit_asm,
         config.emit_ir,
         &cgcx.output_filenames,
-    )
+    );
+    compiled.measurement_ir = observation_file;
+    compiled
 }
 
 fn create_section_with_flags_asm(section_name: &str, section_flags: &str, data: &[u8]) -> Vec<u8> {
