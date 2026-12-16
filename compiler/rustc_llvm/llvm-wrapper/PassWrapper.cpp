@@ -22,6 +22,7 @@
 #include "llvm/IRPrinter/IRPrintingPasses.h"
 #include "llvm/LTO/LTO.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Object/ObjectFile.h"
@@ -520,6 +521,33 @@ extern "C" LLVMRustResult LLVMRustHasMeasurementOrigin(
 extern "C" void LLVMRustModuleBitcode(LLVMModuleRef ModuleValue, RustStringRef Buffer) {
   RawRustStringOstream OS(Buffer);
   WriteBitcodeToFile(*unwrap(ModuleValue), OS);
+}
+
+struct LLVMRustTargetBytes {
+  const uint8_t *Data;
+  size_t Size;
+};
+
+extern "C" void LLVMRustVisitFunctionSubtarget(
+    LLVMTargetMachineRef Target, LLVMValueRef FunctionValue, void *Context,
+    void (*Record)(void *, const LLVMRustTargetBytes *)) {
+  const auto *STI = unwrap(Target)->getSubtargetImpl(*cast<Function>(unwrap(FunctionValue)));
+  if (!STI)
+    return;
+  const auto &Bits = STI->getFeatureBits();
+  SmallVector<uint8_t> Packed((Bits.size() + 7) / 8, 0);
+  for (unsigned I = 0; I < Bits.size(); ++I)
+    if (Bits[I])
+      Packed[I / 8] |= uint8_t(1) << (I % 8);
+  auto Bytes = [](StringRef S) -> LLVMRustTargetBytes {
+    return {reinterpret_cast<const uint8_t *>(S.data()), S.size()};
+  };
+  const auto &Triple = STI->getTargetTriple().str();
+  LLVMRustTargetBytes Fields[] = {
+      Bytes(Triple), Bytes(STI->getCPU()),
+      Bytes(STI->getTuneCPU()), Bytes(STI->getFeatureString()),
+      {Packed.data(), Packed.size()}};
+  Record(Context, Fields);
 }
 
 struct LLVMRustInstructionCost {

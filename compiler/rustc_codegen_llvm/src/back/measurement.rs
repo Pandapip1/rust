@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use crate::llvm;
 
-use rustc_codegen_ssa::measurement::{FunctionCosts, InstructionCosts, IrObservations, Observed, Snapshot};
+use rustc_codegen_ssa::measurement::{FunctionCosts, FunctionSubtarget, InstructionCosts, IrObservations, Observed, Snapshot};
 
 pub(crate) struct Observer<'a> {
     pub(crate) plan: &'a rustc_codegen_ssa::measurement::CapturePlan,
@@ -178,7 +178,24 @@ fn function_costs(
             String::from_utf8_lossy(&symbol),
         ));
     }
-    Ok(FunctionCosts { module_index, symbol, blocks: capture.blocks })
+    let mut subtarget: Option<FunctionSubtarget> = None;
+    unsafe extern "C" fn record_subtarget(context: *mut c_void, fields: &[llvm::TargetBytes; 5]) {
+        let [triple, cpu, tune_cpu, features, feature_bits] = fields.each_ref().map(|field| {
+            if field.size == 0 {
+                Vec::new()
+            } else {
+                unsafe { std::slice::from_raw_parts(field.data, field.size) }.to_vec()
+            }
+        });
+        unsafe {
+            *context.cast::<Option<FunctionSubtarget>>() =
+                Some(FunctionSubtarget { triple, cpu, tune_cpu, features, feature_bits });
+        }
+    }
+    unsafe {
+        llvm::LLVMRustVisitFunctionSubtarget(target, function, (&raw mut subtarget).cast(), record_subtarget);
+    }
+    Ok(FunctionCosts { module_index, symbol, subtarget, blocks: capture.blocks })
 }
 
 fn module_identifier(module: &llvm::Module) -> &[u8] {
