@@ -139,6 +139,8 @@ with_api!(define_client_side, TokenStream, Span, Symbol);
 
 use crate::measurement::CostKind;
 
+struct ReportedMeasurementFailure;
+
 macro_rules! measurement_client {
     ($($tag:ident: fn $method:ident($($arg:ident: $ty:ty),*) -> $result:ty;)*) => {
         impl Methods {
@@ -152,7 +154,7 @@ macro_rules! measurement_client {
                     buf = bridge.dispatch.call(buf);
                     let result = Result::<$result, PanicMessage>::decode(&mut &buf[..], &mut ());
                     bridge.cached_buffer = buf;
-                    result.unwrap_or_else(|e| panic::resume_unwind(e.into()))
+                    result.unwrap_or_else(|_| panic::resume_unwind(Box::new(ReportedMeasurementFailure)))
                 })
             })*
         }
@@ -307,7 +309,13 @@ impl Client {
     pub const fn measurement<P: crate::measurement::Measurement>() -> Self {
         Client {
             run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {
-                run_client(bridge, crate::measurement::invoke::<P>)
+                run_client(bridge, |region| {
+                    match panic::catch_unwind(|| crate::measurement::invoke::<P>(region)) {
+                        Ok(value) => Ok(value),
+                        Err(payload) if payload.is::<ReportedMeasurementFailure>() => Err(()),
+                        Err(payload) => panic::resume_unwind(payload),
+                    }
+                })
             }),
         }
     }
