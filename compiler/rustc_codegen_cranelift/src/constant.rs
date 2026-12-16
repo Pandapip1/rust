@@ -21,12 +21,25 @@ pub(crate) struct ConstantCx {
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 enum TodoItem {
     Alloc(AllocId),
+    Measurement(DataId, AllocId),
     Static(DefId),
 }
 
 impl ConstantCx {
     pub(crate) fn new() -> Self {
         ConstantCx { todo: vec![], anon_allocs: FxHashMap::default() }
+    }
+
+    pub(crate) fn add_measurement<'tcx>(
+        &mut self,
+        tcx: TyCtxt<'tcx>,
+        module: &mut dyn Module,
+        key: rustc_middle::mir::MeasurementKey<'tcx>,
+        value: rustc_middle::mir::ConstAlloc<'tcx>,
+    ) -> Result<(), ModuleError> {
+        let id = module.declare_data(&key.symbol(tcx), Linkage::Export, false, false)?;
+        self.todo.push(TodoItem::Measurement(id, value.alloc_id));
+        Ok(())
     }
 
     pub(crate) fn finalize(mut self, tcx: TyCtxt<'_>, module: &mut dyn Module) {
@@ -376,6 +389,9 @@ fn define_all_allocs(tcx: TyCtxt<'_>, module: &mut dyn Module, cx: &mut Constant
         let mut data = DataDescription::new();
 
         let (data_id, alloc, section_name) = match todo_item {
+            TodoItem::Measurement(data_id, alloc_id) => {
+                (data_id, tcx.global_alloc(alloc_id).unwrap_memory(), None)
+            }
             TodoItem::Alloc(alloc_id) => {
                 let alloc = match tcx.global_alloc(alloc_id) {
                     GlobalAlloc::Memory(alloc) => alloc,
@@ -525,7 +541,9 @@ fn define_all_allocs(tcx: TyCtxt<'_>, module: &mut dyn Module, cx: &mut Constant
             data.write_data_addr(offset.bytes() as u32, global_value, addend as i64);
         }
 
-        module.define_data(data_id, &data).unwrap();
+        if let Err(error) = module.define_data(data_id, &data) {
+            tcx.dcx().fatal(format!("defining target data {data_id}: {error}"));
+        }
     }
 
     assert!(cx.todo.is_empty(), "{:?}", cx.todo);

@@ -21,7 +21,8 @@ use rustc_data_structures::small_c_str::SmallCStr;
 use rustc_hir::attrs::Linkage;
 use rustc_middle::dep_graph;
 use rustc_middle::middle::codegen_fn_attrs::{CodegenFnAttrs, SanitizerFnAttrs};
-use rustc_middle::mono::Visibility;
+use rustc_middle::mir::{ConstAlloc, MeasurementKey};
+use rustc_middle::mono::{CodegenUnit, CodegenUnitNameBuilder, Visibility};
 use rustc_middle::ty::TyCtxt;
 use rustc_session::config::{DebugInfo, Offload};
 use rustc_span::Symbol;
@@ -33,6 +34,25 @@ use crate::builder::Builder;
 use crate::builder::gpu_offload::OffloadGlobals;
 use crate::context::CodegenCx;
 use crate::llvm::{self, Value};
+
+pub(crate) fn measurement_data_module<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    values: &[(MeasurementKey<'tcx>, ConstAlloc<'tcx>)],
+) -> ModuleCodegen<ModuleLlvm> {
+    let name = CodegenUnitNameBuilder::measurement_data_name(tcx);
+    let cgu = tcx.arena.alloc(CodegenUnit::new(name));
+    let module = ModuleLlvm::new(tcx, name.as_str());
+    {
+        let mut cx = CodegenCx::new(tcx, cgu, &module);
+        for &(key, result) in values {
+            cx.define_measurement(key, result);
+        }
+        if cx.sess().opts.debuginfo != DebugInfo::None {
+            cx.debuginfo_finalize();
+        }
+    }
+    ModuleCodegen::new_regular(name.to_string(), module)
+}
 
 pub(crate) struct ValueIter<'ll> {
     cur: Option<&'ll Value>,

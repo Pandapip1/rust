@@ -278,7 +278,7 @@ fn check_and_apply_linkage<'ll, 'tcx>(
     }
 }
 
-impl<'ll> CodegenCx<'ll, '_> {
+impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
     pub(crate) fn const_bitcast(&self, val: &'ll Value, ty: &'ll Type) -> &'ll Value {
         unsafe { llvm::LLVMConstBitCast(val, ty) }
     }
@@ -482,6 +482,22 @@ impl<'ll> CodegenCx<'ll, '_> {
 
         self.instances.borrow_mut().insert(instance, g);
         g
+    }
+
+    pub(crate) fn define_measurement(
+        &mut self,
+        key: rustc_middle::mir::MeasurementKey<'tcx>,
+        result: rustc_middle::mir::ConstAlloc<'tcx>,
+    ) {
+        let alloc = self.tcx.global_alloc(result.alloc_id).unwrap_memory();
+        let initializer = const_alloc_to_llvm(self, alloc.inner(), IsStatic::Yes, IsInitOrFini::No);
+        let symbol = key.symbol(self.tcx);
+        let global = self.define_global(&symbol, self.val_ty(initializer)).unwrap_or_else(|| {
+            bug!("duplicate measurement definition for {symbol}")
+        });
+        set_global_alignment(self, global, alloc.inner().align);
+        llvm::set_initializer(global, initializer);
+        llvm::set_global_constant(global, true);
     }
 
     fn codegen_static_item(&mut self, def_id: DefId) {

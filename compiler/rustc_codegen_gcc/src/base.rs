@@ -83,7 +83,29 @@ pub fn compile_codegen_unit(
     let (module, _) = tcx.dep_graph.with_task(
         dep_node,
         tcx,
-        || module_codegen(tcx, cgu_name, target_info, lto_supported),
+        || {
+            let cgu = tcx.codegen_unit(cgu_name);
+            build_module(tcx, cgu, target_info, lto_supported, |cx| {
+                let mono_items = cgu.items_in_deterministic_order(tcx);
+                for &(mono_item, data) in &mono_items {
+                    mono_item.predefine::<Builder<'_, '_, '_>>(
+                        cx,
+                        cgu_name.as_str(),
+                        data.linkage,
+                        data.visibility,
+                    );
+                }
+
+                // ... and now that we have everything pre-defined, fill out those definitions.
+                for &(mono_item, item_data) in &mono_items {
+                    mono_item.define::<Builder<'_, '_, '_>>(cx, cgu_name.as_str(), item_data);
+                }
+
+                // If this codegen unit contains the main function, also create the
+                // wrapper here
+                maybe_create_entry_wrapper::<Builder<'_, '_, '_>>(cx, cx.codegen_unit);
+            })
+        },
         Some(dep_graph::hash_result),
     );
     let time_to_codegen = start_time.elapsed();
@@ -93,182 +115,199 @@ pub fn compile_codegen_unit(
     // the time we needed for codegenning it.
     let cost = time_to_codegen.as_secs() * 1_000_000_000 + time_to_codegen.subsec_nanos() as u64;
 
-    fn module_codegen(
-        tcx: TyCtxt<'_>,
-        cgu_name: Symbol,
-        target_info: LockedTargetInfo,
-        lto_supported: bool,
-    ) -> ModuleCodegen<GccContext> {
-        let cgu = tcx.codegen_unit(cgu_name);
-        // Instantiate monomorphizations without filling out definitions yet...
-        let context = new_context(tcx);
-
-        if tcx.sess.panic_strategy().unwinds() {
-            context.add_command_line_option("-fexceptions");
-            context.add_driver_option("-fexceptions");
-        }
-
-        let disabled_features: HashSet<_> = tcx
-            .sess
-            .opts
-            .cg
-            .target_feature
-            .split(',')
-            .filter(|feature| feature.starts_with('-'))
-            .map(|string| &string[1..])
-            .collect();
-
-        if !disabled_features.contains("avx") && tcx.sess.target.arch == Arch::X86_64 {
-            // NOTE: we always enable AVX because the equivalent of llvm.x86.sse2.cmp.pd in GCC for
-            // SSE2 is multiple builtins, so we use the AVX __builtin_ia32_cmppd instead.
-            // FIXME(antoyo): use the proper builtins for llvm.x86.sse2.cmp.pd and similar.
-            context.add_command_line_option("-mavx");
-        }
-
-        for arg in &tcx.sess.opts.cg.llvm_args {
-            context.add_command_line_option(arg);
-        }
-        // NOTE: This is needed to compile the file src/intrinsic/archs.rs during a bootstrap of rustc.
-        context.add_command_line_option("-fno-var-tracking-assignments");
-        // NOTE: an optimization (https://github.com/rust-lang/rustc_codegen_gcc/issues/53).
-        context.add_command_line_option("-fno-semantic-interposition");
-        // NOTE: Rust relies on LLVM not doing TBAA (https://github.com/rust-lang/unsafe-code-guidelines/issues/292).
-        context.add_command_line_option("-fno-strict-aliasing");
-        // NOTE: Rust relies on LLVM doing wrapping on overflow.
-        context.add_command_line_option("-fwrapv");
-
-        // NOTE: We need to honor the `#![no_builtins]` attribute to prevent GCC from
-        // replacing code patterns (like loops) with calls to builtins (like memset).
-        // The `-fno-tree-loop-distribute-patterns` flag disables the loop distribution pass
-        // that transforms loops into calls to library functions (memset, memcpy, etc.).
-        // See GCC handling for more details:
-        // https://github.com/rust-lang/gcc/blob/efdd0a7290c22f5438d7c5380105d353ee3e8518/gcc/c-family/c-opts.cc#L953
-        let crate_attrs = tcx.hir_attrs(rustc_hir::CRATE_HIR_ID);
-        if find_attr!(crate_attrs, AttributeKind::NoBuiltins) {
-            context.add_command_line_option("-fno-tree-loop-distribute-patterns");
-        }
-
-        if let Some(model) = tcx.sess.code_model() {
-            use rustc_target::spec::CodeModel;
-
-            context.add_command_line_option(match model {
-                CodeModel::Tiny => "-mcmodel=tiny",
-                CodeModel::Small => "-mcmodel=small",
-                CodeModel::Kernel => "-mcmodel=kernel",
-                CodeModel::Medium => "-mcmodel=medium",
-                CodeModel::Large => "-mcmodel=large",
-            });
-        }
-
-        add_pic_option(&context, tcx.sess.relocation_model());
-
-        let target_cpu = gcc_util::target_cpu(tcx.sess);
-        if target_cpu != "generic" {
-            context.add_command_line_option(format!("-march={}", target_cpu));
-        }
-
-        if tcx
-            .sess
-            .opts
-            .unstable_opts
-            .function_sections
-            .unwrap_or(tcx.sess.target.function_sections)
-        {
-            context.add_command_line_option("-ffunction-sections");
-            context.add_command_line_option("-fdata-sections");
-        }
-
-        if env::var("CG_GCCJIT_DUMP_RTL").as_deref() == Ok("1") {
-            context.add_command_line_option("-fdump-rtl-vregs");
-        }
-        if env::var("CG_GCCJIT_DUMP_RTL_ALL").as_deref() == Ok("1") {
-            context.add_command_line_option("-fdump-rtl-all");
-        }
-        if env::var("CG_GCCJIT_DUMP_TREE_ALL").as_deref() == Ok("1") {
-            context.add_command_line_option("-fdump-tree-all-eh");
-        }
-        if env::var("CG_GCCJIT_DUMP_IPA_ALL").as_deref() == Ok("1") {
-            context.add_command_line_option("-fdump-ipa-all-eh");
-        }
-        if env::var("CG_GCCJIT_DUMP_CODE").as_deref() == Ok("1") {
-            context.set_dump_code_on_compile(true);
-        }
-        if env::var("CG_GCCJIT_DUMP_GIMPLE").as_deref() == Ok("1") {
-            context.set_dump_initial_gimple(true);
-        }
-        if env::var("CG_GCCJIT_DUMP_EVERYTHING").as_deref() == Ok("1") {
-            context.set_dump_everything(true);
-        }
-        if env::var("CG_GCCJIT_KEEP_INTERMEDIATES").as_deref() == Ok("1") {
-            context.set_keep_intermediates(true);
-        }
-        if env::var("CG_GCCJIT_VERBOSE").as_deref() == Ok("1") {
-            context.add_driver_option("-v");
-        }
-
-        // NOTE: The codegen generates unreachable blocks.
-        context.set_allow_unreachable_blocks(true);
-
-        {
-            // FIXME: to make it less error-prone (calling get_target_info() will add the flag
-            // -fsyntax-only), forbid the compilation when get_target_info() is called on a
-            // context.
-            let f16_type_supported = target_info.supports_target_dependent_type(CType::Float16);
-            let f32_type_supported = target_info.supports_target_dependent_type(CType::Float32);
-            let f64_type_supported = target_info.supports_target_dependent_type(CType::Float64);
-            let f128_type_supported = target_info.supports_target_dependent_type(CType::Float128);
-            let u128_type_supported = target_info.supports_target_dependent_type(CType::UInt128t);
-            // FIXME: improve this to avoid passing that many arguments.
-            let mut cx = CodegenCx::new(
-                &context,
-                cgu,
-                tcx,
-                u128_type_supported,
-                f16_type_supported,
-                f32_type_supported,
-                f64_type_supported,
-                f128_type_supported,
-            );
-
-            let mono_items = cgu.items_in_deterministic_order(tcx);
-            for &(mono_item, data) in &mono_items {
-                mono_item.predefine::<Builder<'_, '_, '_>>(
-                    &mut cx,
-                    cgu_name.as_str(),
-                    data.linkage,
-                    data.visibility,
-                );
-            }
-
-            // ... and now that we have everything pre-defined, fill out those definitions.
-            for &(mono_item, item_data) in &mono_items {
-                mono_item.define::<Builder<'_, '_, '_>>(&mut cx, cgu_name.as_str(), item_data);
-            }
-
-            // If this codegen unit contains the main function, also create the
-            // wrapper here
-            maybe_create_entry_wrapper::<Builder<'_, '_, '_>>(&cx, cx.codegen_unit);
-
-            // Finalize debuginfo
-            if cx.sess().opts.debuginfo != DebugInfo::None {
-                cx.debuginfo_finalize();
-            }
-        }
-
-        ModuleCodegen::new_regular(
-            cgu_name.to_string(),
-            GccContext {
-                context: Arc::new(SyncContext::new(context)),
-                relocation_model: tcx.sess.relocation_model(),
-                lto_supported,
-                lto_mode: LtoMode::None,
-                temp_dir: None,
-            },
-        )
-    }
 
     (module, cost)
 }
+
+fn build_module<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    cgu: &'tcx rustc_middle::mono::CodegenUnit<'tcx>,
+    target_info: LockedTargetInfo,
+    lto_supported: bool,
+    populate: impl FnOnce(&mut CodegenCx<'_, 'tcx>),
+) -> ModuleCodegen<GccContext> {
+    let cgu_name = cgu.name();
+    // Instantiate monomorphizations without filling out definitions yet...
+    let context = new_context(tcx);
+
+    if tcx.sess.panic_strategy().unwinds() {
+        context.add_command_line_option("-fexceptions");
+        context.add_driver_option("-fexceptions");
+    }
+
+    let disabled_features: HashSet<_> = tcx
+        .sess
+        .opts
+        .cg
+        .target_feature
+        .split(',')
+        .filter(|feature| feature.starts_with('-'))
+        .map(|string| &string[1..])
+        .collect();
+
+    if !disabled_features.contains("avx") && tcx.sess.target.arch == Arch::X86_64 {
+        // NOTE: we always enable AVX because the equivalent of llvm.x86.sse2.cmp.pd in GCC for
+        // SSE2 is multiple builtins, so we use the AVX __builtin_ia32_cmppd instead.
+        // FIXME(antoyo): use the proper builtins for llvm.x86.sse2.cmp.pd and similar.
+        context.add_command_line_option("-mavx");
+    }
+
+    for arg in &tcx.sess.opts.cg.llvm_args {
+        context.add_command_line_option(arg);
+    }
+    // NOTE: This is needed to compile the file src/intrinsic/archs.rs during a bootstrap of rustc.
+    context.add_command_line_option("-fno-var-tracking-assignments");
+    // NOTE: an optimization (https://github.com/rust-lang/rustc_codegen_gcc/issues/53).
+    context.add_command_line_option("-fno-semantic-interposition");
+    // NOTE: Rust relies on LLVM not doing TBAA (https://github.com/rust-lang/unsafe-code-guidelines/issues/292).
+    context.add_command_line_option("-fno-strict-aliasing");
+    // NOTE: Rust relies on LLVM doing wrapping on overflow.
+    context.add_command_line_option("-fwrapv");
+
+    // NOTE: We need to honor the `#![no_builtins]` attribute to prevent GCC from
+    // replacing code patterns (like loops) with calls to builtins (like memset).
+    // The `-fno-tree-loop-distribute-patterns` flag disables the loop distribution pass
+    // that transforms loops into calls to library functions (memset, memcpy, etc.).
+    // See GCC handling for more details:
+    // https://github.com/rust-lang/gcc/blob/efdd0a7290c22f5438d7c5380105d353ee3e8518/gcc/c-family/c-opts.cc#L953
+    let crate_attrs = tcx.hir_attrs(rustc_hir::CRATE_HIR_ID);
+    if find_attr!(crate_attrs, AttributeKind::NoBuiltins) {
+        context.add_command_line_option("-fno-tree-loop-distribute-patterns");
+    }
+
+    if let Some(model) = tcx.sess.code_model() {
+        use rustc_target::spec::CodeModel;
+
+        context.add_command_line_option(match model {
+            CodeModel::Tiny => "-mcmodel=tiny",
+            CodeModel::Small => "-mcmodel=small",
+            CodeModel::Kernel => "-mcmodel=kernel",
+            CodeModel::Medium => "-mcmodel=medium",
+            CodeModel::Large => "-mcmodel=large",
+        });
+    }
+
+    add_pic_option(&context, tcx.sess.relocation_model());
+
+    let target_cpu = gcc_util::target_cpu(tcx.sess);
+    if target_cpu != "generic" {
+        context.add_command_line_option(format!("-march={}", target_cpu));
+    }
+
+    if tcx
+        .sess
+        .opts
+        .unstable_opts
+        .function_sections
+        .unwrap_or(tcx.sess.target.function_sections)
+    {
+        context.add_command_line_option("-ffunction-sections");
+        context.add_command_line_option("-fdata-sections");
+    }
+
+    if env::var("CG_GCCJIT_DUMP_RTL").as_deref() == Ok("1") {
+        context.add_command_line_option("-fdump-rtl-vregs");
+    }
+    if env::var("CG_GCCJIT_DUMP_RTL_ALL").as_deref() == Ok("1") {
+        context.add_command_line_option("-fdump-rtl-all");
+    }
+    if env::var("CG_GCCJIT_DUMP_TREE_ALL").as_deref() == Ok("1") {
+        context.add_command_line_option("-fdump-tree-all-eh");
+    }
+    if env::var("CG_GCCJIT_DUMP_IPA_ALL").as_deref() == Ok("1") {
+        context.add_command_line_option("-fdump-ipa-all-eh");
+    }
+    if env::var("CG_GCCJIT_DUMP_CODE").as_deref() == Ok("1") {
+        context.set_dump_code_on_compile(true);
+    }
+    if env::var("CG_GCCJIT_DUMP_GIMPLE").as_deref() == Ok("1") {
+        context.set_dump_initial_gimple(true);
+    }
+    if env::var("CG_GCCJIT_DUMP_EVERYTHING").as_deref() == Ok("1") {
+        context.set_dump_everything(true);
+    }
+    if env::var("CG_GCCJIT_KEEP_INTERMEDIATES").as_deref() == Ok("1") {
+        context.set_keep_intermediates(true);
+    }
+    if env::var("CG_GCCJIT_VERBOSE").as_deref() == Ok("1") {
+        context.add_driver_option("-v");
+    }
+
+    // NOTE: The codegen generates unreachable blocks.
+    context.set_allow_unreachable_blocks(true);
+
+    {
+        // FIXME: to make it less error-prone (calling get_target_info() will add the flag
+        // -fsyntax-only), forbid the compilation when get_target_info() is called on a
+        // context.
+        let f16_type_supported = target_info.supports_target_dependent_type(CType::Float16);
+        let f32_type_supported = target_info.supports_target_dependent_type(CType::Float32);
+        let f64_type_supported = target_info.supports_target_dependent_type(CType::Float64);
+        let f128_type_supported = target_info.supports_target_dependent_type(CType::Float128);
+        let u128_type_supported = target_info.supports_target_dependent_type(CType::UInt128t);
+        // FIXME: improve this to avoid passing that many arguments.
+        let mut cx = CodegenCx::new(
+            &context,
+            cgu,
+            tcx,
+            u128_type_supported,
+            f16_type_supported,
+            f32_type_supported,
+            f64_type_supported,
+            f128_type_supported,
+        );
+
+        populate(&mut cx);
+
+        // Finalize debuginfo
+        if cx.sess().opts.debuginfo != DebugInfo::None {
+            cx.debuginfo_finalize();
+        }
+    }
+
+    ModuleCodegen::new_regular(
+        cgu_name.to_string(),
+        GccContext {
+            context: Arc::new(SyncContext::new(context)),
+            relocation_model: tcx.sess.relocation_model(),
+            lto_supported,
+            lto_mode: LtoMode::None,
+            temp_dir: None,
+        },
+    )
+}
+
+pub(crate) fn write_measurement_data<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+    target_info: LockedTargetInfo,
+    lto_supported: bool,
+) -> Option<rustc_codegen_ssa::CompiledModule> {
+    if values.is_empty() {
+        return None;
+    }
+    let name = rustc_middle::mono::CodegenUnitNameBuilder::measurement_data_name(tcx);
+    let cgu = tcx.arena.alloc(rustc_middle::mono::CodegenUnit::new(name));
+    let module = build_module(tcx, cgu, target_info, lto_supported, |cx| {
+        for &(key, value) in values {
+            cx.define_measurement(key, value);
+        }
+    });
+    let outputs = tcx.output_filenames(());
+    let path = outputs.temp_path_for_cgu(rustc_session::config::OutputType::Object, &module.name);
+    let output = path.to_str().unwrap_or_else(|| tcx.dcx().fatal(format!(
+        "writing GCC measurement data to {}: libgccjit requires a UTF-8 path", path.display(),
+    )));
+    let context = &module.module_llvm.context;
+    context.compile_to_file(gccjit::OutputKind::ObjectFile, output);
+    match context.get_last_error() {
+        Ok(None) => {}
+        Ok(Some(error)) => tcx.dcx().fatal(format!("writing GCC measurement data to {output}: {error}")),
+        Err(error) => tcx.dcx().fatal(format!("reading GCC diagnostic for {output}: {error}")),
+    }
+    Some(module.into_compiled_module(true, false, false, false, false, outputs))
+}
+
 
 pub fn add_pic_option<'gcc>(context: &Context<'gcc>, relocation_model: RelocModel) {
     match relocation_model {
