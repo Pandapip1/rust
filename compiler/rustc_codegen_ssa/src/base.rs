@@ -401,9 +401,10 @@ pub(crate) fn codegen_instance<'a, 'tcx: 'a, Bx: BuilderMethods<'a, 'tcx>>(
     // release builds.
     let tcx = cx.tcx();
     info!(
-        "codegen_instance({instance}) emitting_crate={} crate_id={:x}",
+        "codegen_instance({instance}) emitting_crate={} crate_id={:x} symbol={}",
         tcx.crate_name(LOCAL_CRATE),
         tcx.stable_crate_id(LOCAL_CRATE),
+        tcx.symbol_name(instance).name,
     );
 
     mir::codegen_mir::<Bx>(cx, instance);
