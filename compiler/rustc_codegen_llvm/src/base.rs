@@ -102,6 +102,8 @@ pub(crate) fn compile_codegen_unit(
 
     fn module_codegen(tcx: TyCtxt<'_>, cgu_name: Symbol) -> ModuleCodegen<ModuleLlvm> {
         let cgu = tcx.codegen_unit(cgu_name);
+        rustc_codegen_ssa::measurement::CapturePlan::from_cgu(tcx, cgu)
+            .unwrap_or_else(|error| error.raise_fatal());
         let _prof_timer =
             tcx.prof.generic_activity_with_arg_recorder("codegen_module", |recorder| {
                 recorder.record_arg(cgu_name.to_string());
