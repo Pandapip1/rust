@@ -118,3 +118,40 @@ impl<T, const N: usize> Measurement for Scaled<T, N> {
         Value::Scalar(bytes * N as u128)
     }
 }
+
+#[measurement]
+pub struct ByteCount(usize);
+
+impl Measurement for ByteCount {
+    type Stage = MachineCode;
+    type Result = Self;
+
+    fn measure(region: ObjectRegion) -> Value {
+        Value::Fields(vec![Size::measure(region)])
+    }
+}
+
+std::thread_local! {
+    static DROPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+impl ByteCount {
+    #[inline(never)]
+    pub fn dropped() -> usize {
+        DROPPED.get()
+    }
+}
+
+impl AsRef<usize> for ByteCount {
+    #[inline(never)]
+    fn as_ref(&self) -> &usize {
+        &self.0
+    }
+}
+
+impl Drop for ByteCount {
+    #[inline(never)]
+    fn drop(&mut self) {
+        DROPPED.set(DROPPED.get() + self.0);
+    }
+}
