@@ -116,7 +116,11 @@ pub(crate) fn capture(
         if active_function.is_none_or(|active| std::ptr::eq(active, function))
             && unsafe { llvm::LLVMCountBasicBlocks(function) } != 0
         {
-            functions.push(function_costs(target, module_index, function)?);
+            let costs = function_costs(target, module_index, function)?;
+            if tracing::enabled!(target: "rustc_codegen_llvm::measurement_live_tti", tracing::Level::INFO) {
+                verify_live_costs(target, module, function, active_function.is_some(), &costs)?;
+            }
+            functions.push(costs);
             if active_function.is_some() {
                 break;
             }
@@ -127,7 +131,7 @@ pub(crate) fn capture(
     if active_function.is_some() && functions.is_empty() {
         return Err("capture instruction costs: selected LLVM function is absent from the module or has no body".into());
     }
-    Ok(Snapshot { origins, bitcode, functions })
+    Ok(Snapshot { module_identifier: module_identifier(module).to_vec(), origins, bitcode, functions })
 }
 
 fn function_costs(
@@ -175,4 +179,69 @@ fn function_costs(
         ));
     }
     Ok(FunctionCosts { module_index, symbol, blocks: capture.blocks })
+}
+
+fn module_identifier(module: &llvm::Module) -> &[u8] {
+    let mut len = 0;
+    let data = unsafe { llvm::LLVMGetModuleIdentifier(module, &mut len) };
+    if len == 0 { &[] } else { unsafe { std::slice::from_raw_parts(data, len) } }
+}
+
+fn hex_bytes(bytes: &[u8]) -> impl std::fmt::Display + '_ {
+    std::fmt::from_fn(move |f| {
+        for byte in bytes { write!(f, "{byte:02x}")?; }
+        Ok(())
+    })
+}
+
+fn verify_live_costs(
+    target: &llvm::TargetMachine, module: &llvm::Module, function: &llvm::Value,
+    before_isel: bool, captured: &FunctionCosts,
+) -> Result<(), String> {
+    let unit_bytes = module_identifier(module);
+    let unit = String::from_utf8_lossy(unit_bytes);
+    let unit_hex = hex_bytes(unit_bytes).to_string();
+    let symbol_hex = hex_bytes(&captured.symbol).to_string();
+    let name = String::from_utf8_lossy(&captured.symbol);
+    let stage = if before_isel { "before-instruction-selection" } else { "optimized" };
+    let kinds = [
+        llvm::LiveCostKind::ReciprocalThroughput, llvm::LiveCostKind::Latency,
+        llvm::LiveCostKind::CodeSize, llvm::LiveCostKind::SizeAndLatency,
+    ];
+    let mut next_block = Some(unsafe { llvm::LLVMGetFirstBasicBlock(function) });
+    let mut total = 0usize;
+    for (b, expected_block) in captured.blocks.iter().enumerate() {
+        let block = next_block.ok_or_else(|| format!("checking live TTI for {unit}/{name}: missing block {b}"))?;
+        let mut next_instruction = unsafe { llvm::LLVMGetFirstInstruction(block) };
+        for (i, expected) in expected_block.iter().enumerate() {
+            let instruction = next_instruction.ok_or_else(|| format!("checking live TTI for {unit}/{name}: missing instruction {b}/{i}"))?;
+            for (slot, kind) in kinds.into_iter().enumerate() {
+                let mut cost = llvm::InstructionCost { numerator: 0, available: false };
+                let mut scale = 0;
+                unsafe { llvm::LLVMRustLiveInstructionCost(target, instruction, kind, &mut cost, &mut scale) };
+                let actual = cost.available.then_some(cost.numerator);
+                if actual != expected.numerators[slot] || u64::try_from(scale) != Ok(expected.denominator.get()) {
+                    return Err(format!(
+                        "checking {stage} TTI for {unit}/{name} instruction {b}/{i} {kind:?}: observed {:?}/{}, live {actual:?}/{scale}",
+                        expected.numerators[slot], expected.denominator,
+                    ));
+                }
+                tracing::info!(target: "rustc_codegen_llvm::measurement_live_tti", %stage,
+                    %unit_hex, %symbol_hex, module_index = captured.module_index, block = b, instruction = i,
+                    ?kind, available = cost.available, numerator = ?actual, denominator = scale, "live TTI case");
+                total += 1;
+            }
+            next_instruction = unsafe { llvm::LLVMGetNextInstruction(instruction) };
+        }
+        if next_instruction.is_some() {
+            return Err(format!("checking live TTI for {unit}/{name}: unrecorded instruction in block {b}"));
+        }
+        next_block = unsafe { llvm::LLVMGetNextBasicBlock(block) };
+    }
+    if next_block.is_some() {
+        return Err(format!("checking live TTI for {unit}/{name}: unrecorded block"));
+    }
+    tracing::info!(target: "rustc_codegen_llvm::measurement_live_tti", %stage, %unit, function = %name,
+        module_index = captured.module_index, queries = total, "verified live instruction costs");
+    Ok(())
 }

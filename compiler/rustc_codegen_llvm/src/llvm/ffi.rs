@@ -740,6 +740,12 @@ pub(crate) struct InstructionCost {
     pub available: bool,
 }
 
+#[derive(Copy, Clone, Debug)]
+#[repr(u32)]
+pub(crate) enum LiveCostKind {
+    Latency, CodeSize, SizeAndLatency, ReciprocalThroughput,
+}
+
 pub(crate) type ObserveIR = unsafe extern "C" fn(*mut c_void, &TargetMachine, &Module, Option<&Value>);
 pub(crate) type RecordInstructionCosts =
     unsafe extern "C" fn(*mut c_void, usize, &[InstructionCost; 4], i64);
@@ -2425,6 +2431,14 @@ unsafe extern "C" {
     pub(crate) fn LLVMCountBasicBlocks(function: &Value) -> c_uint;
     pub(crate) fn LLVMGetFirstFunction(module: &Module) -> Option<&Value>;
     pub(crate) fn LLVMGetNextFunction(function: &Value) -> Option<&Value>;
+    pub(crate) fn LLVMGetModuleIdentifier(module: &Module, len: &mut usize) -> *const u8;
+    pub(crate) fn LLVMGetNextBasicBlock(block: &BasicBlock) -> Option<&BasicBlock>;
+    pub(crate) fn LLVMGetFirstInstruction(block: &BasicBlock) -> Option<&Value>;
+    pub(crate) fn LLVMGetNextInstruction(instruction: &Value) -> Option<&Value>;
+    pub(crate) fn LLVMRustLiveInstructionCost(
+        target: &TargetMachine, instruction: &Value, kind: LiveCostKind,
+        out: &mut InstructionCost, scale: &mut i64,
+    );
     pub(crate) fn LLVMRustHasMeasurementOrigin(
         module: &Module,
         function: Option<&Value>,

@@ -20,6 +20,7 @@ pub enum Observed<T> {
 
 #[derive(Debug, Encodable, Decodable)]
 pub struct Snapshot {
+    pub module_identifier: Vec<u8>,
     pub origins: BTreeSet<(u128, u128)>,
     pub bitcode: Vec<u8>,
     pub functions: Vec<FunctionCosts>,
