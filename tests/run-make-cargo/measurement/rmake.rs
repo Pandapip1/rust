@@ -41,6 +41,18 @@ fn main() {
             .assert_stderr_contains("no matching measurement annotation");
     }
     for (bin, error) in [
+        ("invalid_variant", "measurement variant 4294967295 does not exist in target type"),
+        ("invalid_bool", "but expected a boolean"),
+    ] {
+        cargo()
+            .current_dir("consumer")
+            .args(["build", "--bin", bin])
+            .run_fail()
+            .assert_stderr_contains(error)
+            .assert_stderr_not_contains("internal compiler error")
+            .assert_stderr_not_contains("panicked at");
+    }
+    for (bin, error) in [
         ("duplicate", "duplicate measurement"),
         ("provider", "expected a measurement provider"),
         ("loop_name", "a measured loop requires a name"),
