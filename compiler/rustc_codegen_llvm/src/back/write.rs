@@ -50,6 +50,30 @@ pub(crate) fn llvm_err<'a>(dcx: DiagCtxtHandle<'_>, err: LlvmError<'a>) -> ! {
     }
 }
 
+pub(crate) fn write_measurement_data<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+) -> Option<CompiledModule> {
+    if values.is_empty() {
+        return None;
+    }
+    let module = crate::base::measurement_data_module(tcx, values);
+    let outputs = tcx.output_filenames(());
+    let object = outputs.temp_path_for_cgu(OutputType::Object, &module.name);
+    write_output_file(
+        tcx.dcx(),
+        module.module_llvm.tm.raw(),
+        tcx.sess.target.no_builtins || rustc_hir::find_attr!(tcx, crate, NoBuiltins),
+        module.module_llvm.llmod(),
+        &object,
+        None,
+        llvm::FileType::ObjectFile,
+        &tcx.prof,
+        tcx.sess.verify_llvm_ir(),
+    );
+    Some(module.into_compiled_module(true, false, false, false, false, outputs))
+}
+
 fn write_output_file<'ll>(
     dcx: DiagCtxtHandle<'_>,
     target: &'ll llvm::TargetMachine,

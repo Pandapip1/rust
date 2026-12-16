@@ -145,6 +145,33 @@ fn eval_trivial_const_using_ecx<'tcx, R: InterpretationResult<'tcx>>(
     intern_and_validate(ecx, cid, intern_kind, return_place)
 }
 
+pub fn materialize_measurement<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    span: Span,
+    key: mir::MeasurementKey<'tcx>,
+    result_ty: Ty<'tcx>,
+    value: &mir::MeasurementValue,
+) -> Result<ConstAlloc<'tcx>, ErrorHandled> {
+    let mut ecx = InterpCx::new(
+        tcx, span, ty::TypingEnv::fully_monomorphized(),
+        CompileTimeMachine::new(CanAccessMutGlobal::No, CheckAlignment::Error),
+    );
+    let cid = GlobalId { instance: key.target, promoted: None };
+    let result = (|| -> InterpResult<'tcx, ConstAlloc<'tcx>> {
+        let layout = ecx.layout_of(result_ty)?;
+        let place = ecx.allocate(layout, MemoryKind::Stack)?;
+        ecx.write_measurement(value, &place.clone().into())?;
+        intern_and_validate(&mut ecx, cid, InternKind::Constant, place)
+    })();
+    result.report_err().map_err(|error| {
+        let (cause, backtrace) = error.into_parts();
+        backtrace.print_backtrace();
+        super::report(&ecx, cause, |diag, span, _| {
+            diag.span_label(span, format!("constructing the {result_ty} result from {} for {}", key.provider, key.target));
+        })
+    })
+}
+
 fn intern_and_validate<'tcx, R: InterpretationResult<'tcx>>(
     ecx: &mut CompileTimeInterpCx<'tcx>,
     cid: GlobalId<'tcx>,

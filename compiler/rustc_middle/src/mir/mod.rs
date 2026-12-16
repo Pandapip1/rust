@@ -188,6 +188,13 @@ impl<'tcx> CoroutineInfo<'tcx> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, StableHash, TyEncodable, TyDecodable)]
+pub enum MeasurementValue {
+    Scalar(u128),
+    Fields(Vec<MeasurementValue>),
+    Variant(u32, Vec<MeasurementValue>),
+}
+
 /// Some item that needs to monomorphize successfully for a MIR body to be considered well-formed.
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Hash, StableHash, TyEncodable, TyDecodable)]
 #[derive(TypeFoldable, TypeVisitable)]

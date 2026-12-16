@@ -301,6 +301,58 @@ impl<'tcx, M: Machine<'tcx>> InterpCx<'tcx, M> {
         interp_ok(())
     }
 
+    pub(crate) fn write_measurement(
+        &mut self,
+        value: &mir::MeasurementValue,
+        dest: &PlaceTy<'tcx, M::Provenance>,
+    ) -> InterpResult<'tcx> {
+        use mir::MeasurementValue;
+        let ty = dest.layout.ty;
+        let (place, fields, variant) = match (value, ty.kind()) {
+            (MeasurementValue::Scalar(bits), ty::Bool | ty::Char | ty::Int(_) | ty::Uint(_) | ty::Float(_)) => {
+                let Some(scalar) = ty::ScalarInt::try_from_uint(*bits, dest.layout.size) else {
+                    throw_unsup_format!("measurement scalar {bits:#x} does not fit target type {ty}");
+                };
+                self.write_immediate(Immediate::Scalar(scalar.into()), dest)?;
+                return self.validate_place(dest, true, true);
+            }
+            (MeasurementValue::Fields(fields), ty::Tuple(_) | ty::Array(..)) => {
+                (dest.clone(), fields, None)
+            }
+            (MeasurementValue::Fields(fields), ty::Adt(def, _)) if def.is_struct() => {
+                (dest.clone(), fields, None)
+            }
+            (MeasurementValue::Variant(index, fields), ty::Adt(def, _)) if def.is_enum() => {
+                if u64::from(*index) >= def.variants().len() as u64 {
+                    throw_unsup_format!("measurement variant {index} does not exist in target type {ty}");
+                }
+                let variant = rustc_abi::VariantIdx::from_u32(*index);
+                let place = self.project_downcast(dest, variant)?;
+                if place.layout.is_uninhabited() {
+                    throw_unsup_format!("measurement selected uninhabited variant {index} of target type {ty}");
+                }
+                (place, fields, Some(variant))
+            }
+            _ => throw_unsup_format!("measurement value does not match target type {ty}"),
+        };
+        let expected = place.layout.fields.count();
+        if fields.len() != expected {
+            throw_unsup_format!("measurement for {ty} returned {} fields, expected {expected}", fields.len());
+        }
+        for (index, field) in fields.iter().enumerate() {
+            let field_dest = if matches!(ty.kind(), ty::Array(..)) {
+                self.project_index(&place, index as u64)?
+            } else {
+                self.project_field(&place, FieldIdx::from_usize(index))?
+            };
+            self.write_measurement(field, &field_dest)?;
+        }
+        if let Some(variant) = variant {
+            self.write_discriminant(variant, dest)?;
+        }
+        self.validate_place(dest, true, true)
+    }
+
     /// Writes the aggregate to the destination.
     #[instrument(skip(self), level = "trace")]
     fn write_aggregate(

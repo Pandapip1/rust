@@ -55,6 +55,22 @@ fn set_global_alignment<'gcc, 'tcx>(
     gv.set_alignment(align.bytes() as i32);
 }
 
+impl<'gcc, 'tcx> CodegenCx<'gcc, 'tcx> {
+    pub(crate) fn define_measurement(
+        &self,
+        key: rustc_middle::mir::MeasurementKey<'tcx>,
+        value: rustc_middle::mir::ConstAlloc<'tcx>,
+    ) {
+        let alloc = self.tcx.global_alloc(value.alloc_id).unwrap_memory();
+        let init = const_alloc_to_gcc(self, alloc);
+        let global = self.declare_global(&key.symbol(self.tcx), self.val_ty(init), GlobalKind::Exported, false, None);
+        set_global_alignment(self, global, alloc.inner().align);
+        global.global_set_initializer_rvalue(init);
+        #[cfg(feature = "master")]
+        global.global_set_readonly();
+    }
+}
+
 impl<'gcc, 'tcx> StaticCodegenMethods for CodegenCx<'gcc, 'tcx> {
     fn measurement_addr(&self, owner: CrateNum, symbol: &str, ty: Type<'gcc>) -> RValue<'gcc> {
         trace!(?owner, symbol, "declare measurement");

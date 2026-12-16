@@ -80,6 +80,35 @@ fn make_module(tcx: TyCtxt<'_>, cgu_name: &str) -> AotModule {
     }
 }
 
+pub(crate) fn write_measurement_data<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+) -> Result<Option<CompiledModule>, String> {
+    if values.is_empty() {
+        return Ok(None);
+    }
+    let name = rustc_middle::mono::CodegenUnitNameBuilder::measurement_data_name(tcx).to_string();
+    let mut aot = make_module(tcx, &name);
+    let mut constants = crate::constant::ConstantCx::new();
+    for &(key, value) in values {
+        constants.add_measurement(tcx, &mut aot.module, key, value).map_err(|error| {
+            format!("declaring target data for {} in {}: {error}", key.provider, key.target)
+        })?;
+    }
+    constants.finalize(tcx, &mut aot.module);
+    emit_module(
+        tcx.output_filenames(()),
+        &tcx.prof,
+        aot.module,
+        aot.debug_context,
+        ModuleKind::Regular,
+        name,
+        None,
+        &aot.producer,
+    )
+    .map(Some)
+}
+
 fn emit_module(
     output_filenames: &OutputFilenames,
     prof: &SelfProfilerRef,

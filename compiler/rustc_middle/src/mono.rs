@@ -617,6 +617,10 @@ impl<'tcx> CodegenUnitNameBuilder<'tcx> {
         CodegenUnitNameBuilder { tcx, cache: Default::default() }
     }
 
+    pub fn measurement_data_name(tcx: TyCtxt<'tcx>) -> Symbol {
+        Self::new(tcx).build_cgu_name(LOCAL_CRATE, std::iter::empty::<&str>(), Some("measurements"))
+    }
+
     /// CGU names should fulfill the following requirements:
     /// - They should be able to act as a file name on any kind of file system
     /// - They should not collide with other CGU names, even for different versions
