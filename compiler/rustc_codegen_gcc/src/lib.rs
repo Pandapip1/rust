@@ -289,6 +289,16 @@ impl CodegenBackend for GccCodegenBackend {
         target_cpu(sess).to_owned()
     }
 
+    fn write_measurement_data<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+    ) -> Option<rustc_codegen_ssa::CompiledModule> {
+        base::write_measurement_data(
+            tcx, values, self.target_info.clone(), self.lto_supported.load(Ordering::SeqCst),
+        )
+    }
+
     fn codegen_crate(&self, tcx: TyCtxt<'_>) -> Box<dyn Any> {
         Box::new(codegen_crate(self.clone(), tcx))
     }

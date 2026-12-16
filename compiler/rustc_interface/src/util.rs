@@ -418,6 +418,17 @@ impl CodegenBackend for DummyCodegenBackend {
         String::new()
     }
 
+    fn write_measurement_data<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+    ) -> Option<rustc_codegen_ssa::CompiledModule> {
+        if values.is_empty() {
+            return None;
+        }
+        tcx.dcx().fatal("writing measurement data requires an object-emitting codegen backend")
+    }
+
     fn codegen_crate<'tcx>(&self, _tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
         Box::new(CompiledModules { modules: vec![], allocator_module: None })
     }
