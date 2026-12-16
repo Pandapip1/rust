@@ -85,10 +85,10 @@ impl SourcePlans {
     }
 }
 
-pub use rustc_middle::middle::measurement::{FunctionCosts, InstructionCosts, IrObservations, Observed, Snapshot};
+pub use rustc_middle::middle::measurement::{FunctionCosts, FunctionSubtarget, InstructionCosts, IrObservations, Observed, Snapshot};
 
 
-const OBSERVATION_HEADER: &[u8] = b"rustc-ir-observations\0\x02";
+const OBSERVATION_HEADER: &[u8] = b"rustc-ir-observations\0\x03";
 const DIGEST_BYTES: usize = 32;
 
 pub fn write_observations(
