@@ -399,7 +399,12 @@ pub(crate) fn codegen_instance<'a, 'tcx: 'a, Bx: BuilderMethods<'a, 'tcx>>(
     // this is an info! to allow collecting monomorphization statistics
     // and to allow finding the last function before LLVM aborts from
     // release builds.
-    info!("codegen_instance({})", instance);
+    let tcx = cx.tcx();
+    info!(
+        "codegen_instance({instance}) emitting_crate={} crate_id={:x}",
+        tcx.crate_name(LOCAL_CRATE),
+        tcx.stable_crate_id(LOCAL_CRATE),
+    );
 
     mir::codegen_mir::<Bx>(cx, instance);
 }

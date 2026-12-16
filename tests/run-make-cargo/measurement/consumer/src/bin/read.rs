@@ -4,6 +4,7 @@ type Bytes = metrics::Size;
 
 #[inline(never)]
 #[measure(Bytes)]
+#[measure(metrics::ByteCount)]
 #[measure(metrics::Scaled<T, 2>)]
 #[measure(metrics::Scaled<T, 3>)]
 #[measure(metrics::Optimized)]
@@ -71,6 +72,8 @@ fn main() {
     assert_eq!(FOREIGN.1, measured!(metrics::Size, owner::convert::<u16>));
     assert_eq!(owner::increment(black_box(2)), 3);
     assert_eq!(owner::convert(black_box(5_u16)), 5);
+    assert_eq!(owner::convert(black_box(9_u32)), 9);
+    assert!(measured!(metrics::Size, owner::convert::<u32>) > 0);
     assert_eq!(owner::convert_word(black_box(8)), 8);
     assert_eq!(distinct::<u8, u16>(), std::mem::size_of::<(u8, u16)>());
     black_box(measured!(metrics::Size, referenced::<u16>));
@@ -92,6 +95,16 @@ fn main() {
     assert_eq!(runtime(), LOOP_SIZE);
     assert!(LOOP_SIZE > 0);
     assert!(FUNCTION_SIZE >= LOOP_SIZE);
+    const COUNT: metrics::ByteCount = measured!(metrics::ByteCount, fold::<u32>);
+    let from_const = COUNT;
+    let from_data = measured!(metrics::ByteCount, fold::<u32>);
+    assert_eq!(metrics::ByteCount::dropped(), 0);
+    assert_eq!(*from_const.as_ref(), FUNCTION_SIZE);
+    assert_eq!(*from_data.as_ref(), FUNCTION_SIZE);
+    drop(from_const);
+    assert_eq!(metrics::ByteCount::dropped(), FUNCTION_SIZE);
+    drop(from_data);
+    assert_eq!(metrics::ByteCount::dropped(), 2 * FUNCTION_SIZE);
     type Double<T> = metrics::Scaled<T, 2>;
     const DOUBLE: usize = measured!(Double<u32>, fold::<u32>);
     assert_eq!(DOUBLE, FUNCTION_SIZE * 2);
