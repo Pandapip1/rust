@@ -13,11 +13,50 @@ use rustc_span::{LocalExpnId, Span};
 use crate::base::{self, *};
 use crate::{diagnostics, proc_macro_server};
 
+pub mod measurement_server;
+
 fn exec_strategy(sess: &Session) -> impl pm::bridge::server::ExecutionStrategy + 'static {
     pm::bridge::server::MaybeCrossThread {
         cross_thread: sess.opts.unstable_opts.proc_macro_execution_strategy
             == ProcMacroExecutionStrategy::CrossThread,
     }
+}
+
+pub fn run_measurement<S: pm::bridge::server::Server>(
+    tcx: TyCtxt<'_>,
+    span: Span,
+    provider: ty::Ty<'_>,
+    client: &pm::bridge::client::Client,
+    server: S,
+    measurements: &measurement_server::Inputs<'_, '_>,
+) -> Result<rustc_middle::mir::MeasurementValue, ErrorGuaranteed> {
+    fn convert(value: pm::measurement::Value) -> rustc_middle::mir::MeasurementValue {
+        use pm::measurement::Value;
+        use rustc_middle::mir::MeasurementValue;
+        match value {
+            Value::Scalar(bits) => MeasurementValue::Scalar(bits),
+            Value::Fields(fields) => MeasurementValue::Fields(fields.into_iter().map(convert).collect()),
+            Value::Variant((index, fields)) => {
+                MeasurementValue::Variant(index, fields.into_iter().map(convert).collect())
+            }
+        }
+    }
+    let value = client.measure(
+        &exec_strategy(tcx.sess), server, measurements, measurements.root(),
+        tcx.sess.opts.unstable_opts.proc_macro_backtrace,
+    ).map_err(|panic| {
+        let message = match panic.into_string() {
+            Some(cause) => format!("measurement provider {provider} panicked: {cause}"),
+            None => format!("measurement provider {provider} panicked without a message"),
+        };
+        tcx.dcx().span_err(span, message)
+    })?;
+    if let Some(error) = measurements.failure() {
+        return Err(error);
+    }
+    value.map(convert).map_err(|()| {
+        tcx.dcx().span_err(span, format!("measurement bridge failed for {provider} without a diagnostic"))
+    })
 }
 
 fn record_expand_proc_macro<'a>(

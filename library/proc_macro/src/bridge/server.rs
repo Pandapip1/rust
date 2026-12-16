@@ -329,7 +329,7 @@ impl client::Client {
         measurements: &dyn MeasurementServer,
         region: u32,
         force_show_panics: bool,
-    ) -> Result<crate::measurement::Value, PanicMessage> {
+    ) -> Result<Result<crate::measurement::Value, ()>, PanicMessage> {
         run_server(strategy, server, region, Some(measurements), self.run, force_show_panics)
     }
 
