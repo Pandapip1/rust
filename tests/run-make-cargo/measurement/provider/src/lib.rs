@@ -155,3 +155,27 @@ impl Drop for ByteCount {
         DROPPED.set(DROPPED.get() + self.0);
     }
 }
+
+#[measurement]
+pub struct BadVariant;
+
+impl Measurement for BadVariant {
+    type Stage = MachineCode;
+    type Result = Option<u8>;
+
+    fn measure(_: ObjectRegion) -> Value {
+        Value::Variant((u32::MAX, vec![]))
+    }
+}
+
+#[measurement]
+pub struct BadBool;
+
+impl Measurement for BadBool {
+    type Stage = MachineCode;
+    type Result = bool;
+
+    fn measure(_: ObjectRegion) -> Value {
+        Value::Scalar(2)
+    }
+}
