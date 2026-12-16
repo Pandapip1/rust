@@ -530,6 +530,35 @@ struct LLVMRustInstructionCost {
 using LLVMRustRecordInstructionCosts =
     void (*)(void *, size_t, const LLVMRustInstructionCost *, int64_t);
 
+enum class LLVMRustLiveCostKind : uint32_t {
+  Latency, CodeSize, SizeAndLatency, ReciprocalThroughput
+};
+
+extern "C" void LLVMRustLiveInstructionCost(
+    LLVMTargetMachineRef Target, LLVMValueRef InstructionValue,
+    LLVMRustLiveCostKind Kind, LLVMRustInstructionCost *Result, int64_t *Scale) {
+  const auto &I = *cast<Instruction>(unwrap(InstructionValue));
+  auto TTI = unwrap(Target)->getTargetTransformInfo(*I.getFunction());
+  TargetTransformInfo::TargetCostKind K;
+  switch (Kind) {
+  case LLVMRustLiveCostKind::Latency:
+    K = TargetTransformInfo::TCK_Latency;
+    break;
+  case LLVMRustLiveCostKind::CodeSize:
+    K = TargetTransformInfo::TCK_CodeSize;
+    break;
+  case LLVMRustLiveCostKind::SizeAndLatency:
+    K = TargetTransformInfo::TCK_SizeAndLatency;
+    break;
+  case LLVMRustLiveCostKind::ReciprocalThroughput:
+    K = TargetTransformInfo::TCK_RecipThroughput;
+    break;
+  }
+  auto Cost = TTI.getInstructionCost(&I, K);
+  *Result = {Cost.isValid() ? Cost.getNumerator() : 0, Cost.isValid()};
+  *Scale = InstructionCost::getDenominator();
+}
+
 extern "C" void LLVMRustVisitInstructionCosts(
     LLVMTargetMachineRef Target, LLVMValueRef FunctionValue, void *Context,
     LLVMRustRecordInstructionCosts Record) {
