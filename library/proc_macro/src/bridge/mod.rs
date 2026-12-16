@@ -12,7 +12,27 @@ use std::hash::Hash;
 use std::marker;
 use std::ops::{Bound, Range};
 
+use crate::measurement::{CostKind, Value};
 use crate::{Delimiter, Level};
+
+macro_rules! measurement_api {
+    ($m:ident) => {
+        $m! {
+            ObjectCopies: fn object_copies(region: u32) -> Vec<u32>;
+            ObjectBlocks: fn object_blocks(copy: u32) -> Vec<u32>;
+            ObjectBlockBytes: fn object_block_bytes(block: u32) -> Vec<u8>;
+            IrSnapshots: fn ir_snapshots(region: u32) -> Vec<u32>;
+            IrBitcode: fn ir_bitcode(snapshot: u32) -> Vec<u8>;
+            IrModuleIdentifier: fn ir_module_identifier(snapshot: u32) -> Vec<u8>;
+            IrFunctions: fn ir_functions(snapshot: u32) -> Vec<u32>;
+            IrFunctionSymbol: fn ir_function_symbol(function: u32) -> Vec<u8>;
+            IrFunctionModuleIndex: fn ir_function_module_index(function: u32) -> usize;
+            IrBlocks: fn ir_blocks(function: u32) -> Vec<u32>;
+            IrInstructions: fn ir_instructions(block: u32) -> Vec<u32>;
+            IrCost: fn ir_cost(instruction: u32, kind: CostKind) -> Option<(i64, u64)>;
+        }
+    };
+}
 
 /// Higher-order macro describing the server RPC API, allowing automatic
 /// generation of type-safe Rust APIs, both client-side and server-side.
@@ -138,12 +158,22 @@ macro_rules! declare_tags {
     ) => {
         #[allow(non_camel_case_types)]
         pub(super) enum ApiTags {
-            $($method),*
+            $($method,)* Measurement
         }
-        rpc_encode_decode!(enum ApiTags { $($method),* });
+        rpc_encode_decode!(enum ApiTags { $($method,)* Measurement });
     }
 }
 with_api!(declare_tags, __, __, __);
+
+macro_rules! measurement_tags {
+    ($($tag:ident: fn $method:ident($($arg:ident: $ty:ty),*) -> $result:ty;)*) => {
+        enum MeasurementTag { $($tag),* }
+        rpc_encode_decode!(enum MeasurementTag { $($tag),* });
+    }
+}
+measurement_api!(measurement_tags);
+rpc_encode_decode!(enum CostKind { ReciprocalThroughput, Latency, CodeSize, SizeAndLatency });
+
 
 /// Helper to wrap associated types to allow trait impl dispatch.
 /// That is, normally a pair of impls for `T::Foo` and `T::Bar`
@@ -227,6 +257,14 @@ mark_noop! {
     Bound<usize>,
     Range<usize>,
 }
+
+rpc_encode_decode!(
+    enum Value {
+        Scalar(bits),
+        Fields(fields),
+        Variant(variant),
+    }
+);
 
 rpc_encode_decode!(
     enum Delimiter {

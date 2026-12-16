@@ -137,6 +137,30 @@ macro_rules! define_client_side {
 }
 with_api!(define_client_side, TokenStream, Span, Symbol);
 
+use crate::measurement::CostKind;
+
+macro_rules! measurement_client {
+    ($($tag:ident: fn $method:ident($($arg:ident: $ty:ty),*) -> $result:ty;)*) => {
+        impl Methods {
+            $(pub(crate) fn $method($($arg: $ty),*) -> $result {
+                Bridge::with(|bridge| {
+                    let mut buf = bridge.cached_buffer.take();
+                    buf.clear();
+                    ApiTags::Measurement.encode(&mut buf, &mut ());
+                    super::MeasurementTag::$tag.encode(&mut buf, &mut ());
+                    $($arg.encode(&mut buf, &mut ());)*
+                    buf = bridge.dispatch.call(buf);
+                    let result = Result::<$result, PanicMessage>::decode(&mut &buf[..], &mut ());
+                    bridge.cached_buffer = buf;
+                    result.unwrap_or_else(|e| panic::resume_unwind(e.into()))
+                })
+            })*
+        }
+    };
+}
+measurement_api!(measurement_client);
+
+
 struct Bridge<'a> {
     /// Reusable buffer (only `clear`-ed, never shrunk), primarily
     /// used for making requests.
@@ -242,10 +266,11 @@ fn maybe_install_panic_hook(force_show_panics: bool) {
 
 /// Client-side helper for handling client panics, entering the bridge,
 /// deserializing input and serializing output.
-fn run_client<A: for<'a, 's> Decode<'a, 's, ()>>(
-    config: BridgeConfig<'_>,
-    f: impl FnOnce(A) -> crate::TokenStream,
-) -> Buffer {
+fn run_client<A, R>(config: BridgeConfig<'_>, f: impl FnOnce(A) -> R) -> Buffer
+where
+    A: for<'a, 's> Decode<'a, 's, ()>,
+    R: Encode<()>,
+{
     let BridgeConfig { input: mut buf, dispatch, force_show_panics, .. } = config;
 
     let res = panic::catch_unwind(panic::AssertUnwindSafe(|| {
@@ -279,6 +304,14 @@ fn run_client<A: for<'a, 's> Decode<'a, 's, ()>>(
 }
 
 impl Client {
+    pub const fn measurement<P: crate::measurement::Measurement>() -> Self {
+        Client {
+            run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {
+                run_client(bridge, crate::measurement::invoke::<P>)
+            }),
+        }
+    }
+
     pub const fn expand1(f: impl Fn(crate::TokenStream) -> crate::TokenStream + Copy) -> Self {
         Client {
             run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {

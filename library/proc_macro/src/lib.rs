@@ -23,6 +23,7 @@
 #![feature(allow_internal_unstable)]
 #![feature(decl_macro)]
 #![feature(negative_impls)]
+#![cfg_attr(not(bootstrap), feature(lang_items))]
 #![feature(panic_can_unwind)]
 #![feature(restricted_std)]
 #![feature(rustc_attrs)]
@@ -43,6 +44,9 @@ pub mod bridge;
 
 mod diagnostic;
 mod escape;
+#[doc = "Values exchanged with post-codegen measurement providers."]
+#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
+pub mod measurement;
 mod to_tokens;
 
 use core::convert::From;
