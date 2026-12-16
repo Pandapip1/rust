@@ -1,3 +1,6 @@
+use std::collections::BTreeMap;
+use std::num::NonZeroU64;
+
 use run_make_support::cargo;
 
 fn field<'a>(line: &'a str, key: &str) -> &'a str {
@@ -7,6 +10,54 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
         .unwrap_or_else(|| panic!("missing {key} in {line}"))
 }
 
+#[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
+struct Case<'a> {
+    stage: &'a str,
+    unit: &'a str,
+    symbol: &'a str,
+    function: usize,
+    block: usize,
+    instruction: usize,
+    kind: &'a str,
+}
+
+fn cases<'a>(events: &'a str, provider: bool) -> BTreeMap<Case<'a>, Option<(i64, NonZeroU64)>> {
+    let marker = if provider { "provider TTI case" } else { "live TTI case" };
+    let mut answers = BTreeMap::new();
+    for line in events.lines().filter(|line| line.contains(marker)) {
+        let case = Case {
+            stage: field(line, "stage"),
+            unit: field(line, "unit_hex"),
+            symbol: field(line, "symbol_hex"),
+            function: field(line, "module_index").parse().unwrap(),
+            block: field(line, "block").parse().unwrap(),
+            instruction: field(line, "instruction").parse().unwrap(),
+            kind: field(line, "kind"),
+        };
+        let raw = field(line, "numerator");
+        let scale = field(line, "denominator");
+        let value = if field(line, "available").parse::<bool>().unwrap() {
+            let n = raw.strip_prefix("Some(").unwrap().strip_suffix(')').unwrap();
+            let d = if provider {
+                scale.strip_prefix("Some(").unwrap().strip_suffix(')').unwrap()
+            } else {
+                scale
+            };
+            Some((n.parse().unwrap(), d.parse().unwrap()))
+        } else {
+            assert_eq!(raw, "None", "{line}");
+            if provider {
+                assert_eq!(scale, "None", "{line}");
+            }
+            None
+        };
+        if let Some(previous) = answers.insert(case, value) {
+            assert_eq!(previous, value, "inconsistent repeated observation in {line}");
+        }
+    }
+    answers
+}
+
 fn check_live_costs(events: &str) {
     let emitted = events
         .lines()
@@ -14,14 +65,31 @@ fn check_live_costs(events: &str) {
         .unwrap();
     let symbol = field(emitted, "symbol");
     assert!(!symbol.is_empty(), "{emitted}");
+    let symbol_hex: String = symbol.as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
+    let live = cases(events, false);
+    let public = cases(events, true);
+    for (key, value) in &public {
+        assert_eq!(live.get(key), Some(value), "public result differs for {key:?}");
+    }
     for stage in ["optimized", "before-instruction-selection"] {
-        let verification = events
-            .lines()
-            .filter(|line| line.contains("verified live instruction costs"))
-            .find(|line| field(line, "stage") == stage && field(line, "function") == symbol)
-            .unwrap_or_else(|| panic!("no live TTI verification for {stage} {symbol} in {events}"));
-        let queries: usize = field(verification, "queries").parse().unwrap();
-        assert!(queries > 0 && queries % 4 == 0, "{verification}");
+        let mut expected = BTreeMap::new();
+        for line in events.lines().filter(|line| line.contains("verified live instruction costs")) {
+            if field(line, "stage") == stage && field(line, "symbol_hex") == symbol_hex {
+                let key = (field(line, "unit_hex"), field(line, "module_index").parse::<usize>().unwrap());
+                let queries: usize = field(line, "queries").parse().unwrap();
+                assert!(queries > 0 && queries % 4 == 0, "{line}");
+                assert!(expected.insert(key, queries).is_none(), "duplicate verification for {line}");
+            }
+        }
+        assert!(!expected.is_empty(), "no live TTI verification for {stage} {symbol} in {events}");
+        let mut counts = BTreeMap::new();
+        for (key, value) in &live {
+            if key.stage == stage && key.symbol == symbol_hex {
+                assert_eq!(public.get(key), Some(value), "missing public result for {key:?}");
+                *counts.entry((key.unit, key.function)).or_insert(0_usize) += 1;
+            }
+        }
+        assert_eq!(counts, expected, "incomplete live results for {stage} {symbol}");
     }
 }
 

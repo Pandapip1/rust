@@ -39,16 +39,23 @@ impl Measurement for Blocks {
     }
 }
 
-fn inspect<S: Stage>(region: IrRegion<S>) -> Value {
+fn hex(bytes: Vec<u8>) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn inspect<S: Stage>(region: IrRegion<S>, stage: &str) -> Value {
     let mut instructions = 0_u128;
     let mut available = 0_u128;
     let mut unavailable = 0_u128;
     let mut numerator = 0_i128;
     for snapshot in region.snapshots() {
         assert!(!snapshot.bitcode().is_empty());
+        let unit_hex = hex(snapshot.module_identifier());
         for function in snapshot.functions() {
-            for block in function.blocks() {
-                for instruction in block.instructions() {
+            let symbol_hex = hex(function.symbol());
+            let module_index = function.module_index();
+            for (block, bb) in function.blocks().enumerate() {
+                for (instruction, inst) in bb.instructions().enumerate() {
                     instructions += 1;
                     for kind in [
                         CostKind::ReciprocalThroughput,
@@ -56,7 +63,16 @@ fn inspect<S: Stage>(region: IrRegion<S>) -> Value {
                         CostKind::CodeSize,
                         CostKind::SizeAndLatency,
                     ] {
-                        match instruction.cost(kind) {
+                        let value = inst.cost(kind);
+                        let available_cost = value.is_some();
+                        let raw = value.map(|cost| cost.numerator);
+                        let scale = value.map(|cost| cost.denominator.get());
+                        eprintln!(
+                            "provider TTI case stage={stage} unit_hex={unit_hex} symbol_hex={symbol_hex} \
+                             module_index={module_index} block={block} instruction={instruction} \
+                             kind={kind:?} available={available_cost} numerator={raw:?} denominator={scale:?}"
+                        );
+                        match value {
                             Some(cost) => {
                                 assert_eq!(cost.denominator.get(), 4);
                                 available += 1;
@@ -85,7 +101,7 @@ impl Measurement for Optimized {
     type Result = (u64, u64, u64, i128);
 
     fn measure(region: IrRegion<OptimizedIr>) -> Value {
-        inspect(region)
+        inspect(region, "optimized")
     }
 }
 
@@ -97,7 +113,7 @@ impl Measurement for BeforeSelection {
     type Result = (u64, u64, u64, i128);
 
     fn measure(region: IrRegion<BeforeInstructionSelection>) -> Value {
-        inspect(region)
+        inspect(region, "before-instruction-selection")
     }
 }
 
