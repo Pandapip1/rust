@@ -250,7 +250,31 @@ impl<'tcx> MeasurementKey<'tcx> {
             (owner, self).stable_hash(&mut hcx, &mut hasher);
             hasher.finish()
         });
-        format!("__rust_measurement_{}", fingerprint.to_hex())
+        measurement_symbol(fingerprint)
+    }
+}
+
+fn measurement_symbol(fingerprint: rustc_data_structures::fingerprint::Fingerprint) -> String {
+    let id = u128::from_le_bytes(fingerprint.to_le_bytes());
+    format!("__rust_measurement_{id:032x}")
+}
+
+#[cfg(test)]
+mod measurement_symbol_tests {
+    use rustc_data_structures::fingerprint::Fingerprint;
+
+    use super::measurement_symbol;
+
+    #[test]
+    fn retain_both_halves() {
+        for (lo, hi) in [(0x1_u64, 0x23_u64), (0x12, 0x3), (0, 0), (u64::MAX, u64::MAX)] {
+            let symbol = measurement_symbol(Fingerprint::new(lo, hi));
+            let hex = symbol.strip_prefix("__rust_measurement_").unwrap();
+            assert_eq!(hex.len(), 32);
+            let value = u128::from_str_radix(hex, 16).unwrap();
+            assert_eq!(value as u64, lo);
+            assert_eq!((value >> 64) as u64, hi);
+        }
     }
 }
 
