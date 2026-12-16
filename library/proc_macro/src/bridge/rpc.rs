@@ -116,6 +116,9 @@ impl<S> Decode<'_, '_, S> for u8 {
 }
 
 rpc_encode_decode!(le u32);
+rpc_encode_decode!(le u128);
+rpc_encode_decode!(le i64);
+rpc_encode_decode!(le u64);
 #[cfg(target_pointer_width = "64")]
 rpc_encode_decode!(le usize);
 
