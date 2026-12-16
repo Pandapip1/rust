@@ -372,6 +372,14 @@ impl CodegenBackend for LlvmCodegenBackend {
         crate::llvm_util::target_cpu(sess).to_string()
     }
 
+    fn write_measurement_data<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+    ) -> Option<rustc_codegen_ssa::CompiledModule> {
+        back::write::write_measurement_data(tcx, values)
+    }
+
     fn codegen_crate<'tcx>(&self, tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
         use rustc_session::config::Offload;
 

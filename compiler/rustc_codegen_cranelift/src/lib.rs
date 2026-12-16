@@ -213,6 +213,16 @@ impl CodegenBackend for CraneliftCodegenBackend {
         .to_owned()
     }
 
+    fn write_measurement_data<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
+    ) -> Option<rustc_codegen_ssa::CompiledModule> {
+        driver::aot::write_measurement_data(tcx, values).unwrap_or_else(|error| {
+            tcx.dcx().fatal(format!("writing Cranelift measurement data: {error}"))
+        })
+    }
+
     fn codegen_crate(&self, tcx: TyCtxt<'_>) -> Box<dyn Any> {
         info!("codegen crate {}", tcx.crate_name(LOCAL_CRATE));
         let config = self.config.get().unwrap();
