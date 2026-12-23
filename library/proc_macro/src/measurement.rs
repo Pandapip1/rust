@@ -1,12 +1,7 @@
-#[doc = "A provider that measures the compiler artifact selected by its stage."]
+#[doc = "A provider that measures a region of the optimized post-LTO LLVM IR."]
 #[cfg_attr(not(bootstrap), lang = "measurement")]
 #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
 pub trait Measurement {
-    #[doc = "The pipeline stage and artifact handles supplied to this provider."]
-    #[cfg_attr(not(bootstrap), lang = "measurement_stage")]
-    #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-    type Stage: Stage;
-
     #[doc = "The target-side Rust type of the constructed result."]
     #[cfg_attr(not(bootstrap), lang = "measurement_result")]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
@@ -14,45 +9,8 @@ pub trait Measurement {
 
     #[doc = "Constructs the result for the concrete instantiation and its emitted copies."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-    fn measure(region: <Self::Stage as Stage>::Region<'_>) -> Value;
+    fn measure(region: IrRegion<'_>) -> Value;
 }
-
-#[doc = "A compiler pipeline stage and the operations available on its regions."]
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-pub trait Stage: private::Sealed {
-    #[doc = "A compiler-owned region handle for this stage."]
-    #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-    type Region<'a>;
-}
-
-#[doc = "LLVM IR after LTO and before backend preparation."]
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-#[cfg_attr(not(bootstrap), lang = "measurement_optimized_ir")]
-pub enum OptimizedIr {}
-
-#[unstable(feature = "proc_macro_internals", issue = "none")]
-impl private::Sealed for OptimizedIr {
-    fn invoke<P: Measurement<Stage = Self>>(handle: u32) -> Value {
-        P::measure(IrRegion { handle, lifetime: std::marker::PhantomData })
-    }
-}
-
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-impl Stage for OptimizedIr {
-    type Region<'a> = IrRegion<'a, Self>;
-}
-
-#[doc = "A measured IR region in the selected compiler stage."]
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-pub struct IrRegion<'a, S: Stage> {
-    pub(crate) handle: u32,
-    pub(crate) lifetime: std::marker::PhantomData<(&'a mut &'a (), S)>,
-}
-
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-impl<S: Stage> !Send for IrRegion<'_, S> {}
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-impl<S: Stage> !Sync for IrRegion<'_, S> {}
 
 macro_rules! handle {
     ($name:ident, $doc:literal) => {
@@ -69,6 +27,7 @@ macro_rules! handle {
     };
 }
 
+handle!(IrRegion, "A measured region of the optimized post-LTO LLVM IR.");
 handle!(IrSnapshot, "A complete immutable module captured at the observation point.");
 handle!(IrFunction, "A function with instruction costs captured at this observation point.");
 handle!(IrBlock, "A basic block in a captured IR function.");
@@ -87,7 +46,7 @@ macro_rules! children {
     };
 }
 
-impl<'a, S: Stage> IrRegion<'a, S> {
+impl<'a> IrRegion<'a> {
     children!(snapshots, IrSnapshot, ir_snapshots, "The captures for this region.");
 }
 
@@ -168,17 +127,7 @@ pub struct Cost {
 }
 
 pub(crate) fn invoke<P: Measurement>(handle: u32) -> Value {
-    <P::Stage as private::Sealed>::invoke::<P>(handle)
-}
-
-mod private {
-    use super::{Measurement, Value};
-
-    #[unstable(feature = "proc_macro_internals", issue = "none")]
-    pub trait Sealed: Sized {
-        #[unstable(feature = "proc_macro_internals", issue = "none")]
-        fn invoke<P: Measurement<Stage = Self>>(handle: u32) -> Value;
-    }
+    P::measure(IrRegion { handle, lifetime: std::marker::PhantomData })
 }
 
 #[doc = "A value constructed against the associated result type on the compilation target."]

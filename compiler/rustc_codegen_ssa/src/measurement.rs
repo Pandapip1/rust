@@ -1,10 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use rustc_errors::ErrorGuaranteed;
-use rustc_hir::LangItem;
 use rustc_macros::{Decodable, Encodable};
 use rustc_middle::mir::measurement::{instance_id, region_id};
-use rustc_middle::ty::{self, Ty, TyCtxt, Unnormalized};
+use rustc_middle::ty::TyCtxt;
 
 #[derive(Clone, Default, Hash, Encodable, Decodable)]
 pub struct CapturePlan {
@@ -23,23 +22,9 @@ impl CapturePlan {
                 if key.owner(tcx) != rustc_span::def_id::LOCAL_CRATE {
                     continue;
                 }
-            let span = declaration.span;
-            let assoc = tcx.require_lang_item(LangItem::MeasurementStage, span);
-            let projected = Ty::new_projection(tcx, ty::IsRigid::No, assoc, [key.provider]);
-            let stage = tcx.try_normalize_erasing_regions(
-                ty::TypingEnv::fully_monomorphized(), Unnormalized::new(projected),
-            ).map_err(|error| tcx.dcx().span_err(span, format!(
-                "resolving measurement stage for {}: {error:?}", key.provider,
-            )))?;
-            let kind = stage.ty_adt_def().and_then(|adt| tcx.lang_items().from_def_id(adt.did()));
-            if kind != Some(LangItem::MeasurementOptimizedIr) {
-                return Err(tcx.dcx().span_err(span, format!(
-                    "measurement provider {} selected unknown stage {stage}", key.provider,
-                )));
-            }
-            let instance = instance_id(tcx, key.target);
-            let region = region_id(tcx, key.target, declaration.region);
-            plan.optimized.insert((u128::from_le_bytes(instance.to_le_bytes()), u128::from_le_bytes(region.to_le_bytes())));
+                let instance = instance_id(tcx, key.target);
+                let region = region_id(tcx, key.target, declaration.region);
+                plan.optimized.insert((u128::from_le_bytes(instance.to_le_bytes()), u128::from_le_bytes(region.to_le_bytes())));
             }
         }
         Ok(plan)

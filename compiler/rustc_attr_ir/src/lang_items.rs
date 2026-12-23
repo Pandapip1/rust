@@ -260,9 +260,7 @@ language_item_table! {
     Iterator,                sym::iterator,            iterator_trait,             Target::Trait,          GenericRequirement::Exact(0);
     FusedIterator,           sym::fused_iterator,      fused_iterator_trait,       Target::Trait,          GenericRequirement::Exact(0);
     Measurement,             sym::measurement,         measurement,                Target::Trait,          GenericRequirement::Exact(0);
-    MeasurementStage,        sym::measurement_stage,   measurement_stage,          Target::AssocTy,        GenericRequirement::Exact(0);
     MeasurementResult,       sym::measurement_result,  measurement_result,         Target::AssocTy,        GenericRequirement::Exact(0);
-    MeasurementOptimizedIr, sym::measurement_optimized_ir, measurement_optimized_ir, Target::Enum, GenericRequirement::Exact(0);
 
     Future,                  sym::future_trait,        future_trait,               Target::Trait,          GenericRequirement::Exact(0);
     FutureOutput,            sym::future_output,       future_output,              Target::AssocTy,        GenericRequirement::Exact(0);
