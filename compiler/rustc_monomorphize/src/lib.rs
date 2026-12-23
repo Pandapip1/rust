@@ -18,6 +18,7 @@ mod graph_checks;
 mod mono_checks;
 mod offload;
 mod partitioning;
+mod unmarked_loops;
 mod util;
 
 // Exposed so `rustc_codegen_ssa::base::codegen_crate` can trigger the

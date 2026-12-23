@@ -240,7 +240,7 @@ use crate::diagnostics::{
     NoOptimizedMir, RecursionLimit,
 };
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) enum MonoItemCollectionStrategy {
     Eager,
     Lazy,
@@ -909,26 +909,9 @@ impl<'a, 'tcx> MirVisitor<'tcx> for MirUsedCollector<'a, 'tcx> {
                     }
                 }
             }
-            mir::TerminatorKind::Assert { ref msg, .. } => match &**msg {
-                mir::AssertKind::BoundsCheck { .. } => {
-                    push_mono_lang_item(self, LangItem::PanicBoundsCheck);
-                }
-                mir::AssertKind::MisalignedPointerDereference { .. } => {
-                    push_mono_lang_item(self, LangItem::PanicMisalignedPointerDereference);
-                }
-                mir::AssertKind::NullPointerDereference => {
-                    push_mono_lang_item(self, LangItem::PanicNullPointerDereference);
-                }
-                mir::AssertKind::NullReferenceConstructed => {
-                    push_mono_lang_item(self, LangItem::PanicNullReferenceConstructed);
-                }
-                mir::AssertKind::InvalidEnumConstruction(_) => {
-                    push_mono_lang_item(self, LangItem::PanicInvalidEnumConstruction);
-                }
-                _ => {
-                    push_mono_lang_item(self, msg.panic_function());
-                }
-            },
+            mir::TerminatorKind::Assert { ref msg, .. } => {
+                push_mono_lang_item(self, assert_panic_lang_item(msg));
+            }
             mir::TerminatorKind::UnwindTerminate(reason) => {
                 push_mono_lang_item(self, reason.lang_item());
             }
@@ -948,6 +931,19 @@ impl<'a, 'tcx> MirVisitor<'tcx> for MirUsedCollector<'a, 'tcx> {
         }
 
         self.super_terminator(terminator, location);
+    }
+}
+
+pub(crate) fn assert_panic_lang_item(msg: &mir::AssertMessage<'_>) -> LangItem {
+    match msg {
+        mir::AssertKind::BoundsCheck { .. } => LangItem::PanicBoundsCheck,
+        mir::AssertKind::MisalignedPointerDereference { .. } => {
+            LangItem::PanicMisalignedPointerDereference
+        }
+        mir::AssertKind::NullPointerDereference => LangItem::PanicNullPointerDereference,
+        mir::AssertKind::NullReferenceConstructed => LangItem::PanicNullReferenceConstructed,
+        mir::AssertKind::InvalidEnumConstruction(_) => LangItem::PanicInvalidEnumConstruction,
+        _ => msg.panic_function(),
     }
 }
 
@@ -1164,7 +1160,7 @@ fn should_codegen_locally<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> 
 ///
 /// Finally, there is also the case of custom unsizing coercions, e.g., for
 /// smart pointers such as `Rc` and `Arc`.
-fn find_tails_for_unsizing<'tcx>(
+pub(crate) fn find_tails_for_unsizing<'tcx>(
     tcx: TyCtxtAt<'tcx>,
     source_ty: Ty<'tcx>,
     target_ty: Ty<'tcx>,
@@ -1485,7 +1481,7 @@ fn collect_const_value<'tcx>(
 // Find all non-generic items by walking the HIR. These items serve as roots to
 // start monomorphizing from.
 #[instrument(skip(tcx, mode), level = "debug")]
-fn collect_roots(tcx: TyCtxt<'_>, mode: MonoItemCollectionStrategy) -> Vec<MonoItem<'_>> {
+pub(crate) fn collect_roots(tcx: TyCtxt<'_>, mode: MonoItemCollectionStrategy) -> Vec<MonoItem<'_>> {
     debug!("collecting roots");
     let mut roots = MonoItems::new();
 
