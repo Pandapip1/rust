@@ -18,6 +18,7 @@ use rustc_hir::find_attr;
 use rustc_hir_pretty::id_to_string;
 use rustc_middle::dep_graph::WorkProductId;
 use rustc_middle::middle::dependency_format::Linkage;
+use rustc_middle::middle::measurement;
 use rustc_middle::mir::interpret;
 use rustc_middle::query::Providers;
 use rustc_middle::traits::specialization_graph;
@@ -1105,6 +1106,7 @@ fn should_encode_stability(def_kind: DefKind) -> bool {
 fn should_encode_mir(
     tcx: TyCtxt<'_>,
     reachable_set: &LocalDefIdSet,
+    all_mir: bool,
     def_id: LocalDefId,
 ) -> (bool, bool) {
     match tcx.def_kind(def_id) {
@@ -1117,7 +1119,7 @@ fn should_encode_mir(
         DefKind::SyntheticCoroutineBody => (false, true),
         // Full-fledged functions + closures
         DefKind::AssocFn | DefKind::Fn | DefKind::Closure => {
-            let opt = tcx.sess.opts.unstable_opts.always_encode_mir
+            let opt = all_mir
                 || (tcx.sess.opts.output_types.should_codegen()
                     && reachable_set.contains(&def_id)
                     && (tcx.generics_of(def_id).requires_monomorphization(tcx)
@@ -1132,6 +1134,11 @@ fn should_encode_mir(
         // The others don't have MIR.
         _ => (false, false),
     }
+}
+
+fn encodes_all_mir(tcx: TyCtxt<'_>) -> bool {
+    tcx.sess.opts.unstable_opts.always_encode_mir
+        || measurement::is_workspace_crate(tcx, LOCAL_CRATE)
 }
 
 fn should_encode_variances<'tcx>(tcx: TyCtxt<'tcx>, def_id: DefId, def_kind: DefKind) -> bool {
@@ -1820,9 +1827,10 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
 
         let tcx = self.tcx;
         let reachable_set = tcx.reachable_set(());
+        let all_mir = encodes_all_mir(tcx);
 
         let keys_and_jobs = tcx.mir_keys(()).iter().filter_map(|&def_id| {
-            let (encode_const, encode_opt) = should_encode_mir(tcx, reachable_set, def_id);
+            let (encode_const, encode_opt) = should_encode_mir(tcx, reachable_set, all_mir, def_id);
             if encode_const || encode_opt { Some((def_id, encode_const, encode_opt)) } else { None }
         });
         for (def_id, encode_const, encode_opt) in keys_and_jobs {
@@ -2339,11 +2347,12 @@ fn prefetch_mir(tcx: TyCtxt<'_>) {
     }
 
     let reachable_set = tcx.reachable_set(());
+    let all_mir = encodes_all_mir(tcx);
     par_for_each_in(tcx.mir_keys(()), |&&def_id| {
         if tcx.is_trivial_const(def_id) {
             return;
         }
-        let (encode_const, encode_opt) = should_encode_mir(tcx, reachable_set, def_id);
+        let (encode_const, encode_opt) = should_encode_mir(tcx, reachable_set, all_mir, def_id);
 
         if encode_const {
             tcx.ensure_done().mir_for_ctfe(def_id);
