@@ -1,11 +1,16 @@
 //! Set and unset common attributes on LLVM values.
-use rustc_hir::attrs::{InlineAttr, InstructionSetAttr, OptimizeAttr, RtsanSetting};
+use rustc_hir::attrs::{
+    InlineAttr, InstructionSetAttr, MeasurementProviderKind, OptimizeAttr, RtsanSetting,
+};
 use rustc_hir::def_id::DefId;
 use rustc_hir::find_attr;
 use rustc_middle::middle::codegen_fn_attrs::{
     CodegenFnAttrFlags, CodegenFnAttrs, InstrumentFnAttr, PatchableFunctionEntry, SanitizerFnAttrs,
     TargetFeature,
 };
+use rustc_middle::middle::measurement::MeasurementStaticKind;
+use rustc_middle::mir::measurement::Region;
+use rustc_middle::mir::measurement_static_symbol;
 use rustc_middle::ty::{self, Instance, TyCtxt};
 use rustc_session::config::{
     BranchProtection, FunctionReturn, InstrumentMcount, InstrumentMcountOpts, OptLevel, PAuthKey,
@@ -680,9 +685,38 @@ pub(crate) fn llfn_attrs_from_instance<'ll, 'tcx>(
         }
     }
 
+    if let Some(instance) = instance {
+        to_add.extend(measurement_root_attr(cx, tcx, instance));
+    }
+
     to_add.extend(target_features_attr(cx, tcx, function_features));
 
     attributes::apply_to_llfn(llfn, Function, &to_add);
+}
+
+fn measurement_root_attr<'ll, 'tcx>(
+    cx: &SimpleCx<'ll>,
+    tcx: TyCtxt<'tcx>,
+    instance: Instance<'tcx>,
+) -> Option<&'ll Attribute> {
+    let accumulators: Vec<String> = tcx
+        .measurement_declarations(instance)
+        .ok()?
+        .iter()
+        .filter(|declaration| {
+            declaration.key.target == instance && declaration.region == Region::Function
+        })
+        .filter_map(|declaration| match declaration.key.provider.kind() {
+            ty::Adt(adt, _)
+                if find_attr!(tcx, adt.did(), Measurement(MeasurementProviderKind::BlockCost)) =>
+            {
+                Some(measurement_static_symbol(tcx, adt.did(), MeasurementStaticKind::Accumulator))
+            }
+            _ => None,
+        })
+        .collect();
+    (!accumulators.is_empty())
+        .then(|| llvm::CreateAttrStringValue(cx.llcx, "measurement-root", &accumulators.join(",")))
 }
 
 fn wasm_import_module(tcx: TyCtxt<'_>, id: DefId) -> Option<&String> {
