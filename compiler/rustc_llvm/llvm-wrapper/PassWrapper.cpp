@@ -46,6 +46,7 @@
 #include "llvm/Transforms/Instrumentation/DataFlowSanitizer.h"
 #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
 #include "llvm/Transforms/Instrumentation/InstrProfiling.h"
+#include "llvm/Transforms/Instrumentation/MeasurementPlacement.h"
 #include "llvm/Transforms/Instrumentation/MemorySanitizer.h"
 #include "llvm/Transforms/Instrumentation/RealtimeSanitizer.h"
 #include "llvm/Transforms/Instrumentation/ThreadSanitizer.h"
@@ -549,6 +550,56 @@ extern "C" void LLVMRustLiveInstructionCost(
   auto Cost = TTI.getInstructionCost(&I, K);
   *Result = {Cost.isValid() ? Cost.getNumerator() : 0, Cost.isValid()};
   *Scale = InstructionCost::getDenominator();
+}
+
+extern "C" LLVMValueRef LLVMRustMeasurementAccumulator(LLVMModuleRef M,
+                                                       const char *Name,
+                                                       size_t NameLen,
+                                                       LLVMThreadLocalMode Mode) {
+  Module &Mod = *unwrap(M);
+  StringRef Symbol(Name, NameLen);
+  if (GlobalVariable *Existing = Mod.getNamedGlobal(Symbol))
+    return wrap(Existing);
+  Type *I64 = Type::getInt64Ty(Mod.getContext());
+  auto *Accumulator = new GlobalVariable(Mod, I64, false,
+                                         GlobalValue::ExternalLinkage, nullptr,
+                                         Symbol);
+  Accumulator->setAlignment(Mod.getDataLayout().getABITypeAlign(I64));
+  LLVMValueRef Result = wrap(Accumulator);
+  LLVMSetThreadLocalMode(Result, Mode);
+  return Result;
+}
+
+extern "C" void LLVMRustSetBlockCosts(LLVMBasicBlockRef Block,
+                                      const LLVMValueRef *Accumulators,
+                                      const uint64_t *Costs, size_t Count) {
+  BasicBlock &BB = *unwrap(Block);
+  LLVMContext &Ctx = BB.getContext();
+  SmallVector<Metadata *> Operands;
+  for (size_t Idx = 0; Idx != Count; ++Idx) {
+    Operands.push_back(
+        ConstantAsMetadata::get(cast<Constant>(unwrap(Accumulators[Idx]))));
+    Operands.push_back(ConstantAsMetadata::get(
+        ConstantInt::get(Type::getInt64Ty(Ctx), Costs[Idx])));
+  }
+  BB.getTerminator()->setMetadata("measurement.block_cost",
+                                  MDNode::get(Ctx, Operands));
+}
+
+extern "C" void LLVMRustPlaceMeasurements(LLVMModuleRef M) {
+  LoopAnalysisManager LAM;
+  FunctionAnalysisManager FAM;
+  CGSCCAnalysisManager CGAM;
+  ModuleAnalysisManager MAM;
+  PassBuilder PB;
+  PB.registerModuleAnalyses(MAM);
+  PB.registerCGSCCAnalyses(CGAM);
+  PB.registerFunctionAnalyses(FAM);
+  PB.registerLoopAnalyses(LAM);
+  PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
+  ModulePassManager MPM;
+  MPM.addPass(createModuleToFunctionPassAdaptor(MeasurementPlacementPass()));
+  MPM.run(*unwrap(M), MAM);
 }
 
 extern "C" void LLVMRustVisitInstructionCosts(

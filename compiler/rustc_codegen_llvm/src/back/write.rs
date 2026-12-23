@@ -1006,12 +1006,19 @@ pub(crate) fn optimize(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CodegenStage {
+    PostLto,
+    WithoutLto,
+}
+
 pub(crate) fn codegen(
     cgcx: &CodegenContext,
     prof: &SelfProfilerRef,
     shared_emitter: &SharedEmitter,
     module: ModuleCodegen<ModuleLlvm>,
     config: &ModuleConfig,
+    stage: CodegenStage,
 ) -> CompiledModule {
     let mut observer = super::measurement::Observer::new(&cgcx.measurement_plan.all);
     let _timer = prof.generic_activity_with_arg("LLVM_module_codegen", &*module.name);
@@ -1033,6 +1040,10 @@ pub(crate) fn codegen(
 
         if !cgcx.use_linker_plugin_lto || matches!(config.emit_obj, EmitObj::ObjectCode(_)) {
             observer.optimized(llmod).unwrap_or_else(|error| dcx.fatal(error));
+        }
+
+        if stage == CodegenStage::PostLto {
+            super::placement::place(cgcx, llmod).unwrap_or_else(|error| dcx.fatal(error));
         }
 
         if cgcx.msvc_imps_needed {

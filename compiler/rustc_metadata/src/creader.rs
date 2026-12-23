@@ -986,6 +986,18 @@ impl CStore {
         }
     }
 
+    pub fn measurement_provider_host(
+        &self,
+        tcx: TyCtxt<'_>,
+        provider: DefId,
+    ) -> Option<crate::MeasurementHost> {
+        if tcx.opt_parent(provider) != Some(provider.krate.as_def_id()) {
+            return None;
+        }
+        let cnum = *self.measurement_providers.get(&tcx.crate_name(provider.krate))?;
+        self.get_crate_data(cnum).measurement_provider_host(tcx, tcx.item_name(provider))
+    }
+
     /// The host client of measurement provider `provider`, a crate-root struct of a crate whose
     /// host dylib was given with `--extern measurement,noprelude:name=path`.
     pub fn measurement_provider_client(

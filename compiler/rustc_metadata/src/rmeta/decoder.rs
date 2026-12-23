@@ -1026,6 +1026,21 @@ impl CrateMetadata {
         (self.raw_proc_macros.unwrap()[pos], kind.decode((self, tcx)))
     }
 
+    pub(crate) fn measurement_provider_host(
+        &self,
+        tcx: TyCtxt<'_>,
+        name: Symbol,
+    ) -> Option<crate::MeasurementHost> {
+        let data = self.root.proc_macro_data.as_ref()?;
+        let position =
+            data.measurement_providers.decode((self, tcx)).position(|provider| provider == name)?;
+        Some(crate::MeasurementHost {
+            dylib: self.source().dylib.clone()?,
+            decls_symbol: rustc_session::generate_proc_macro_decls_symbol(self.stable_crate_id()),
+            index: data.macros.num_elems + position,
+        })
+    }
+
     pub(crate) fn measurement_provider_client(
         &self,
         tcx: TyCtxt<'_>,
@@ -1491,6 +1506,10 @@ impl CrateMetadata {
                 .decode((self, tcx))
                 .map(|index| self.local_def_id(index)),
         )
+    }
+
+    fn get_measurement_accumulators(&self, tcx: TyCtxt<'_>) -> impl Iterator<Item = DefId> {
+        self.root.measurement_accumulators.decode((self, tcx))
     }
 
     /// Decodes all traits in the crate (for rustdoc and rustc diagnostics).

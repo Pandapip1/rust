@@ -25,7 +25,7 @@ use rustc_session::config;
 use tracing::{debug, info};
 
 use crate::back::write::{
-    self, CodegenDiagnosticsStage, DiagnosticHandlers, bitcode_section_name, codegen,
+    self, CodegenDiagnosticsStage, CodegenStage, DiagnosticHandlers, bitcode_section_name, codegen,
     save_temp_bitcode,
 };
 use crate::diagnostics::{LlvmError, LtoBitcodeFromRlib};
@@ -781,7 +781,7 @@ pub(crate) fn optimize_and_codegen_thin_module(
             save_temp_bitcode(cgcx, &module, "thin-lto-after-pm");
         }
     }
-    codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config)
+    codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config, CodegenStage::PostLto)
 }
 
 /// Maps LLVM module identifiers to their corresponding LLVM LTO cache keys

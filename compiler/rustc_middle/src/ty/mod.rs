@@ -2506,6 +2506,17 @@ pub fn provide(providers: &mut Providers) {
         incoherent_impls: trait_def::incoherent_impls_provider,
         trait_impls_in_crate: trait_def::trait_impls_in_crate_provider,
         traits: trait_def::traits_provider,
+        measurement_accumulators: |tcx, crate::query::LocalCrate| {
+            tcx.arena.alloc_from_iter(
+                tcx.resolutions(())
+                    .measurement_statics
+                    .values()
+                    .filter(|statik| {
+                        statik.kind == crate::middle::measurement::MeasurementStaticKind::Accumulator
+                    })
+                    .map(|statik| statik.provider),
+            )
+        },
         vtable_allocation: vtable::vtable_allocation_provider,
         ..*providers
     };

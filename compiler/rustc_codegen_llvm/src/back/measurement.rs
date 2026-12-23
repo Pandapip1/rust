@@ -93,7 +93,7 @@ fn capture(
     Ok(Snapshot { module_identifier: module_identifier(module).to_vec(), origins, bitcode, functions })
 }
 
-fn function_costs(
+pub(crate) fn function_costs(
     module_index: usize,
     function: &llvm::Value,
 ) -> Result<FunctionCosts, String> {

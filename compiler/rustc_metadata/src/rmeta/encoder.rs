@@ -650,6 +650,9 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
         // Encode the def IDs of traits, for rustdoc and diagnostics.
         let traits = stat!("traits", || self.encode_traits());
 
+        let measurement_accumulators =
+            stat!("measurement-accumulators", || self.encode_measurement_accumulators());
+
         // Encode the def IDs of impls, for coherence checking.
         let impls = stat!("impls", || self.encode_impls());
 
@@ -768,6 +771,7 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
                 target_modifiers,
                 denied_partial_mitigations,
                 traits,
+                measurement_accumulators,
                 impls,
                 incoherent_impls,
                 exportable_items,
@@ -2190,6 +2194,11 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
     fn encode_traits(&mut self) -> LazyArray<DefIndex> {
         empty_proc_macro!(self);
         self.lazy_array(self.tcx.traits(LOCAL_CRATE).iter().map(|def_id| def_id.index))
+    }
+
+    fn encode_measurement_accumulators(&mut self) -> LazyArray<DefId> {
+        empty_proc_macro!(self);
+        self.lazy_array(self.tcx.measurement_accumulators(LOCAL_CRATE).iter().copied())
     }
 
     /// Encodes an index, mapping each trait to its (local) implementations.

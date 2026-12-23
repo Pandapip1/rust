@@ -999,6 +999,7 @@ crate::target_spec_enum! {
 }
 
 crate::target_spec_enum! {
+    #[derive(Encodable, Decodable)]
     pub enum TlsModel {
         GeneralDynamic = "global-dynamic",
         LocalDynamic = "local-dynamic",

@@ -2443,6 +2443,19 @@ unsafe extern "C" {
         visit: unsafe extern "C" fn(*mut c_void, u64, u64, u64, u64),
     ) -> LLVMRustResult;
     pub(crate) fn LLVMRustModuleBitcode(module: &Module, buffer: &RustString);
+    pub(crate) fn LLVMRustMeasurementAccumulator<'a>(
+        M: &'a Module,
+        Name: *const c_char,
+        NameLen: size_t,
+        Mode: ThreadLocalMode,
+    ) -> &'a Value;
+    pub(crate) fn LLVMRustSetBlockCosts(
+        Block: &BasicBlock,
+        Accumulators: *const &Value,
+        Costs: *const u64,
+        Count: size_t,
+    );
+    pub(crate) fn LLVMRustPlaceMeasurements(M: &Module);
     pub(crate) fn LLVMRustVisitInstructionCosts(
         function: &Value,
         context: *mut c_void,

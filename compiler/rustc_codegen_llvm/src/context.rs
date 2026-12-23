@@ -167,7 +167,7 @@ pub(crate) struct FullCx<'ll, 'tcx> {
     pub offload_kernel_cache: RefCell<FxHashMap<String, OffloadKernelGlobals<'ll>>>,
 }
 
-fn to_llvm_tls_model(tls_model: TlsModel) -> llvm::ThreadLocalMode {
+pub(crate) fn to_llvm_tls_model(tls_model: TlsModel) -> llvm::ThreadLocalMode {
     match tls_model {
         TlsModel::GeneralDynamic => llvm::ThreadLocalMode::GeneralDynamic,
         TlsModel::LocalDynamic => llvm::ThreadLocalMode::LocalDynamic,

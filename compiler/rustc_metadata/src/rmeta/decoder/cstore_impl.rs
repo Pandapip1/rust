@@ -385,6 +385,7 @@ provide! { tcx, def_id, other, cdata,
     extra_filename => { cdata.root.extra_filename.clone() }
 
     traits => { tcx.arena.alloc_from_iter(cdata.get_traits(tcx)) }
+    measurement_accumulators => { tcx.arena.alloc_from_iter(cdata.get_measurement_accumulators(tcx)) }
     trait_impls_in_crate => { tcx.arena.alloc_from_iter(cdata.get_trait_impls(tcx)) }
     implementations_of_trait => { cdata.get_implementations_of_trait(tcx, other) }
     crate_incoherent_impls => { cdata.get_incoherent_impls(tcx, other) }

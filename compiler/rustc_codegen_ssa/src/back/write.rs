@@ -326,6 +326,7 @@ pub type TargetMachineFactoryFn<B> = Arc<
 #[derive(Clone, Encodable, Decodable)]
 pub struct CodegenContext {
     pub measurement_plan: Arc<crate::measurement::SourcePlans>,
+    pub measurement_placement: Arc<crate::measurement::MeasurementPlacement>,
     // Resources needed when running LTO
     pub lto: Lto,
     pub use_linker_plugin_lto: bool,
@@ -1307,8 +1308,11 @@ fn start_executing_work<B: WriteBackendMethods>(
 
     let measurement_plan = crate::measurement::SourcePlans::collect(tcx)
         .unwrap_or_else(|error| error.raise_fatal());
+    let measurement_placement = crate::measurement::MeasurementPlacement::collect(tcx)
+        .unwrap_or_else(|error| error.raise_fatal());
     let cgcx = CodegenContext {
         measurement_plan: Arc::new(measurement_plan),
+        measurement_placement: Arc::new(measurement_placement),
         crate_types: tcx.crate_types().to_vec(),
         lto: sess.lto(),
         use_linker_plugin_lto: sess.opts.cg.linker_plugin_lto.enabled(),

@@ -2402,6 +2402,11 @@ rustc_queries! {
         separate_provide_extern
     }
 
+    query measurement_accumulators(_: CrateNum) -> &'tcx [DefId] {
+        desc { "fetching the providers whose measurement accumulator a crate defines" }
+        separate_provide_extern
+    }
+
     query trait_impls_in_crate(_: CrateNum) -> &'tcx [DefId] {
         desc { "fetching all trait impls in a crate" }
         separate_provide_extern

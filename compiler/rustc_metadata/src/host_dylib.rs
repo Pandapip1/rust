@@ -1,8 +1,9 @@
 use std::error::Error;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rustc_fs_util::try_canonicalize;
+use rustc_macros::{Decodable, Encodable};
 use rustc_proc_macro::bridge::client::Client as ProcMacroClient;
 use rustc_session::StableCrateId;
 use tracing::debug;
@@ -121,6 +122,36 @@ pub unsafe fn load_symbol_from_dylib<T: Copy>(
     std::mem::forget(lib);
 
     Ok(*sym)
+}
+
+#[derive(Clone, Debug, Encodable, Decodable)]
+pub struct MeasurementHost {
+    pub dylib: PathBuf,
+    pub decls_symbol: String,
+    pub index: usize,
+}
+
+impl MeasurementHost {
+    pub fn client(&self) -> Result<ProcMacroClient, String> {
+        let decls = unsafe {
+            load_symbol_from_dylib::<*const &[ProcMacroClient]>(&self.dylib, &self.decls_symbol)
+        }
+        .map_err(|error| match error {
+            DylibError::DlOpen(path, cause) => format!("cannot load host dylib {path}{cause}"),
+            DylibError::DlSym(path, cause) => {
+                format!("cannot find `{}` in host dylib {path}{cause}", self.decls_symbol)
+            }
+        })?;
+        let decls = unsafe { *decls };
+        decls.get(self.index).copied().ok_or_else(|| {
+            format!(
+                "host dylib {} declares {} clients, expected a measurement client at {}",
+                self.dylib.display(),
+                decls.len(),
+                self.index,
+            )
+        })
+    }
 }
 
 pub(crate) fn dlsym_proc_macros(
