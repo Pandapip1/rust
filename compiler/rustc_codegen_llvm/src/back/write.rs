@@ -1006,9 +1006,9 @@ pub(crate) fn optimize(
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CodegenStage {
-    PostLto,
+#[derive(Clone, Copy)]
+pub(crate) enum CodegenStage<'a> {
+    PostLto(&'a super::placement::MeasurementReach),
     WithoutLto,
 }
 
@@ -1018,7 +1018,7 @@ pub(crate) fn codegen(
     shared_emitter: &SharedEmitter,
     module: ModuleCodegen<ModuleLlvm>,
     config: &ModuleConfig,
-    stage: CodegenStage,
+    stage: CodegenStage<'_>,
 ) -> CompiledModule {
     let mut observer = super::measurement::Observer::new(&cgcx.measurement_plan.all);
     let _timer = prof.generic_activity_with_arg("LLVM_module_codegen", &*module.name);
@@ -1042,8 +1042,8 @@ pub(crate) fn codegen(
             observer.optimized(llmod).unwrap_or_else(|error| dcx.fatal(error));
         }
 
-        if stage == CodegenStage::PostLto {
-            super::placement::place(cgcx, llmod).unwrap_or_else(|error| dcx.fatal(error));
+        if let CodegenStage::PostLto(reach) = stage {
+            super::placement::place(cgcx, llmod, reach).unwrap_or_else(|error| dcx.fatal(error));
         }
 
         if cgcx.msvc_imps_needed {

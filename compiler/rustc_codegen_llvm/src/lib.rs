@@ -157,13 +157,14 @@ impl WriteBackendMethods for LlvmCodegenBackend {
         let dcx = dcx.handle();
         back::lto::run_pass_manager(cgcx, &sess.prof, dcx, &mut module, false);
 
+        let reach = back::placement::MeasurementReach::of_module(cgcx, module.module_llvm.llmod());
         back::write::codegen(
             cgcx,
             &sess.prof,
             shared_emitter,
             module,
             &cgcx.module_config,
-            back::write::CodegenStage::PostLto,
+            back::write::CodegenStage::PostLto(&reach),
         )
     }
     fn run_thin_lto(

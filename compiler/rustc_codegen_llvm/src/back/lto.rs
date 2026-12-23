@@ -24,6 +24,7 @@ use rustc_middle::dep_graph::WorkProduct;
 use rustc_session::config;
 use tracing::{debug, info};
 
+use crate::back::placement::MeasurementReach;
 use crate::back::write::{
     self, CodegenDiagnosticsStage, CodegenStage, DiagnosticHandlers, bitcode_section_name, codegen,
     save_temp_bitcode,
@@ -459,7 +460,8 @@ fn thin_lto(
         )
         .unwrap_or_else(|| write::llvm_err(dcx, LlvmError::PrepareThinLtoContext));
 
-        let data = ThinData(data);
+        let reach = MeasurementReach::of_thin_index(cgcx, data);
+        let data = ThinData(data, reach);
 
         info!("thin LTO data created");
 
@@ -664,7 +666,7 @@ impl Drop for Buffer {
     }
 }
 
-pub struct ThinData(&'static mut llvm::ThinLTOData);
+pub struct ThinData(&'static mut llvm::ThinLTOData, MeasurementReach);
 
 unsafe impl Send for ThinData {}
 unsafe impl Sync for ThinData {}
@@ -781,7 +783,14 @@ pub(crate) fn optimize_and_codegen_thin_module(
             save_temp_bitcode(cgcx, &module, "thin-lto-after-pm");
         }
     }
-    codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config, CodegenStage::PostLto)
+    codegen(
+        cgcx,
+        prof,
+        shared_emitter,
+        module,
+        &cgcx.module_config,
+        CodegenStage::PostLto(&thin_module.shared.data.1),
+    )
 }
 
 /// Maps LLVM module identifiers to their corresponding LLVM LTO cache keys

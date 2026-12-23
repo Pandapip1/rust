@@ -5,6 +5,8 @@
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/Lint.h"
+#include "llvm/Analysis/ModuleSummaryAnalysis.h"
+#include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #if LLVM_VERSION_GE(22, 0)
@@ -47,6 +49,7 @@
 #include "llvm/Transforms/Instrumentation/HWAddressSanitizer.h"
 #include "llvm/Transforms/Instrumentation/InstrProfiling.h"
 #include "llvm/Transforms/Instrumentation/MeasurementPlacement.h"
+#include "llvm/Transforms/Instrumentation/MeasurementReachability.h"
 #include "llvm/Transforms/Instrumentation/MemorySanitizer.h"
 #include "llvm/Transforms/Instrumentation/RealtimeSanitizer.h"
 #include "llvm/Transforms/Instrumentation/ThreadSanitizer.h"
@@ -1538,6 +1541,77 @@ LLVMRustCreateThinLTOData(LLVMRustThinLTOModule *modules, size_t num_modules,
 
 extern "C" void LLVMRustFreeThinLTOData(LLVMRustThinLTOData *Data) {
   delete Data;
+}
+
+struct LLVMRustMeasurementReach {
+  DenseSet<GlobalValue::GUID> Summarized;
+  std::vector<DenseSet<GlobalValue::GUID>> Reached;
+};
+
+static LLVMRustMeasurementReach *
+computeMeasurementReach(const ModuleSummaryIndex &Index,
+                        const char *const *Accumulators, const size_t *Lens,
+                        size_t Count, ArrayRef<GlobalValue::GUID> Exported) {
+  auto Reach = std::make_unique<LLVMRustMeasurementReach>();
+  for (const auto &Entry : Index)
+    if (!Entry.second.getSummaryList().empty())
+      Reach->Summarized.insert(Entry.first);
+  for (size_t Idx = 0; Idx != Count; ++Idx)
+    Reach->Reached.push_back(computeMeasurementReachable(
+        Index,
+        GlobalValue::getGUIDAssumingExternalLinkage(
+            StringRef(Accumulators[Idx], Lens[Idx])),
+        Exported));
+  return Reach.release();
+}
+
+extern "C" LLVMRustMeasurementReach *
+LLVMRustThinLTOMeasurementReach(const LLVMRustThinLTOData *Data,
+                                const char *const *Accumulators,
+                                const size_t *Lens, size_t Count) {
+  if (Count == 0)
+    return new LLVMRustMeasurementReach();
+  SmallVector<GlobalValue::GUID> Exported(Data->GUIDPreservedSymbols.begin(),
+                                          Data->GUIDPreservedSymbols.end());
+  return computeMeasurementReach(Data->Index, Accumulators, Lens, Count,
+                                 Exported);
+}
+
+extern "C" LLVMRustMeasurementReach *
+LLVMRustModuleMeasurementReach(LLVMModuleRef M,
+                               const char *const *Accumulators,
+                               const size_t *Lens, size_t Count) {
+  if (Count == 0)
+    return new LLVMRustMeasurementReach();
+  Module &Mod = *unwrap(M);
+  {
+    ModuleAnalysisManager MAM;
+    PassBuilder PB;
+    PB.registerModuleAnalyses(MAM);
+    ModulePassManager MPM;
+    MPM.addPass(AssignGUIDPass());
+    MPM.run(Mod, MAM);
+  }
+  ProfileSummaryInfo PSI(Mod);
+  ModuleSummaryIndex Index = buildModuleSummaryIndex(Mod, nullptr, &PSI);
+  SmallVector<GlobalValue::GUID> Exported;
+  for (const Function &F : Mod)
+    if (!F.isDeclaration() && !F.hasLocalLinkage())
+      Exported.push_back(F.getGUID());
+  return computeMeasurementReach(Index, Accumulators, Lens, Count, Exported);
+}
+
+extern "C" bool
+LLVMRustMeasurementReaches(const LLVMRustMeasurementReach *Reach,
+                           size_t Accumulator, LLVMValueRef Fn) {
+  std::optional<GlobalValue::GUID> GUID =
+      cast<Function>(unwrap(Fn))->getGUIDIfAssigned();
+  return !GUID || !Reach->Summarized.contains(*GUID) ||
+         Reach->Reached[Accumulator].contains(*GUID);
+}
+
+extern "C" void LLVMRustFreeMeasurementReach(LLVMRustMeasurementReach *Reach) {
+  delete Reach;
 }
 
 // Below are the various passes that happen *per module* when doing ThinLTO.

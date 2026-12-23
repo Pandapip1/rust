@@ -564,6 +564,8 @@ pub(crate) enum DiagnosticLevel {
 unsafe extern "C" {
     // LLVMRustThinLTOData
     pub(crate) type ThinLTOData;
+    // LLVMRustMeasurementReach
+    pub(crate) type MeasurementReach;
 }
 
 /// LLVMRustThinLTOModule
@@ -2456,6 +2458,24 @@ unsafe extern "C" {
         Count: size_t,
     );
     pub(crate) fn LLVMRustPlaceMeasurements(M: &Module);
+    pub(crate) fn LLVMRustThinLTOMeasurementReach(
+        Data: &ThinLTOData,
+        Accumulators: *const *const c_char,
+        Lens: *const size_t,
+        Count: size_t,
+    ) -> &'static mut MeasurementReach;
+    pub(crate) fn LLVMRustModuleMeasurementReach(
+        M: &Module,
+        Accumulators: *const *const c_char,
+        Lens: *const size_t,
+        Count: size_t,
+    ) -> &'static mut MeasurementReach;
+    pub(crate) fn LLVMRustMeasurementReaches(
+        Reach: &MeasurementReach,
+        Accumulator: size_t,
+        Function: &Value,
+    ) -> bool;
+    pub(crate) fn LLVMRustFreeMeasurementReach(Reach: &'static mut MeasurementReach);
     pub(crate) fn LLVMRustVisitInstructionCosts(
         function: &Value,
         context: *mut c_void,
