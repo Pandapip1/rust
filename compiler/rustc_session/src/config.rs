@@ -952,6 +952,22 @@ impl OutputTypes {
 #[derive(Clone)]
 pub struct Externs(BTreeMap<String, ExternEntry>);
 
+/// The host proc-macro dylibs of measurement providers, by crate name, given with
+/// `--extern measurement,noprelude:name=path`. They are loaded only to run providers and
+/// never enter the extern prelude or the ordinary `--extern` map.
+#[derive(Clone, Default)]
+pub struct MeasurementExterns(BTreeMap<String, CanonicalizedPath>);
+
+impl MeasurementExterns {
+    pub fn get(&self, name: &str) -> Option<&CanonicalizedPath> {
+        self.0.get(name)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (&String, &CanonicalizedPath)> {
+        self.0.iter()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct ExternEntry {
     pub location: ExternLocation,
@@ -1474,6 +1490,7 @@ impl Default for Options {
             error_format: ErrorOutputType::default(),
             diagnostic_width: None,
             externs: Externs(BTreeMap::new()),
+            measurement_externs: MeasurementExterns::default(),
             crate_name: None,
             libs: Vec::new(),
             unstable_features: UnstableFeatures::Disallow,
@@ -2559,6 +2576,9 @@ pub fn parse_externs(
     for arg in matches.opt_strs("extern") {
         let ExternOpt { crate_name: name, path, options } =
             split_extern_opt(early_dcx, unstable_opts, &arg).unwrap_or_else(|e| e.emit());
+        if is_measurement_extern(options.as_deref()) {
+            continue;
+        }
 
         let entry = externs.entry(name.to_owned());
 
@@ -2644,6 +2664,53 @@ pub fn parse_externs(
         entry.add_prelude |= add_prelude;
     }
     Externs(externs)
+}
+
+fn is_measurement_extern(options: Option<&str>) -> bool {
+    options.is_some_and(|options| options.split(',').any(|opt| opt == "measurement"))
+}
+
+pub fn parse_measurement_externs(
+    early_dcx: &EarlyDiagCtxt,
+    matches: &getopts::Matches,
+    unstable_opts: &UnstableOptions,
+) -> MeasurementExterns {
+    let mut externs = BTreeMap::new();
+    for arg in matches.opt_strs("extern") {
+        let ExternOpt { crate_name: name, path, options } =
+            split_extern_opt(early_dcx, unstable_opts, &arg).unwrap_or_else(|e| e.emit());
+        if !is_measurement_extern(options.as_deref()) {
+            continue;
+        }
+        if !unstable_opts.unstable_options {
+            early_dcx.early_fatal(
+                "the `-Z unstable-options` flag must also be passed to enable `--extern` options",
+            );
+        }
+        let mut opts: Vec<&str> = options.as_deref().into_iter().flat_map(|o| o.split(',')).collect();
+        opts.sort_unstable();
+        if opts != ["measurement", "noprelude"] {
+            early_dcx.early_fatal(format!(
+                "`--extern {arg}`: a measurement provider takes exactly the options `measurement,noprelude`"
+            ));
+        }
+        let Some(path) = path else {
+            early_dcx.early_fatal(format!(
+                "`--extern {arg}`: a measurement provider requires the path of its host dylib"
+            ));
+        };
+        let path = CanonicalizedPath::new(path);
+        if let Some(previous) = externs.insert(name.clone(), path.clone())
+            && previous != path
+        {
+            early_dcx.early_fatal(format!(
+                "measurement provider `{name}` is given two host dylibs: `{}` and `{}`",
+                previous.original().display(),
+                path.original().display(),
+            ));
+        }
+    }
+    MeasurementExterns(externs)
 }
 
 fn parse_remap_path_prefix(
@@ -2943,6 +3010,7 @@ pub fn build_session_options(early_dcx: &mut EarlyDiagCtxt, matches: &getopts::M
     }
 
     let externs = parse_externs(early_dcx, matches, &unstable_opts);
+    let measurement_externs = parse_measurement_externs(early_dcx, matches, &unstable_opts);
 
     let remap_path_prefix = parse_remap_path_prefix(early_dcx, matches);
     let remap_path_scope = parse_remap_path_scope(early_dcx, matches, &unstable_opts);
@@ -3049,6 +3117,7 @@ pub fn build_session_options(early_dcx: &mut EarlyDiagCtxt, matches: &getopts::M
         error_format,
         diagnostic_width,
         externs,
+        measurement_externs,
         unstable_features,
         crate_name,
         libs,
