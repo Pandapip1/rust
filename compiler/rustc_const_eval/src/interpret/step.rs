@@ -9,7 +9,9 @@ use rustc_abi::{FIRST_VARIANT, FieldIdx};
 use rustc_data_structures::fx::FxHashSet;
 use rustc_index::IndexSlice;
 use rustc_middle::ty::{self, Instance, Ty};
-use rustc_middle::{bug, mir, span_bug};
+use rustc_middle::mir::interpret::ReportedErrorInfo;
+use rustc_middle::{bug, mir, span_bug, throw_inval};
+use rustc_span::def_id::LOCAL_CRATE;
 use rustc_span::Spanned;
 use rustc_target::callconv::FnAbi;
 use tracing::field::Empty;
@@ -19,7 +21,7 @@ use super::{
     EnteredTraceSpan, FnArg, FnVal, ImmTy, Immediate, InterpCx, InterpResult, Machine,
     MemPlaceMeta, PlaceTy, Projectable, RetagMode, interp_ok, throw_ub, throw_unsup_format,
 };
-use crate::{enter_trace_span, util};
+use crate::{diagnostics, enter_trace_span, util};
 
 struct EvaluatedCalleeAndArgs<'tcx, M: Machine<'tcx>> {
     callee: FnVal<'tcx, M::ExtraFnVal>,
@@ -171,6 +173,23 @@ impl<'tcx, M: Machine<'tcx>> InterpCx<'tcx, M> {
 
         use rustc_middle::mir::Rvalue::*;
         match *rvalue {
+            Measured(ref measurement) => {
+                let measurement =
+                    self.instantiate_from_current_frame_and_normalize_erasing_regions(**measurement)?;
+                let span = self.cur_span();
+                let key = measurement.resolve(*self.tcx, self.typing_env, span);
+                let owner = key.owner(*self.tcx);
+                if owner != LOCAL_CRATE {
+                    let guar = self.tcx.dcx().emit_err(diagnostics::MeasuredConstReadOfForeignItem {
+                        span,
+                        target: key.target.to_string(),
+                        owner: self.tcx.crate_name(owner),
+                    });
+                    throw_inval!(AlreadyReported(ReportedErrorInfo::non_const_eval_error(guar)));
+                }
+                self.write_local_measurement(key, &dest)?;
+            }
+
             ThreadLocalRef(did) => {
                 let ptr = M::thread_local_static_pointer(self, did)?;
                 self.write_pointer(ptr, &dest)?;

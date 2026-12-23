@@ -27,6 +27,16 @@ pub(crate) struct DanglingPtrInFinal {
 }
 
 #[derive(Diagnostic)]
+#[diag("constant evaluation reads the measurement of `{$target}`, which crate `{$owner}` produces")]
+#[note("crate `{$owner}` produces this measurement after its own LTO; read it at runtime instead")]
+pub(crate) struct MeasuredConstReadOfForeignItem {
+    #[primary_span]
+    pub span: Span,
+    pub target: String,
+    pub owner: Symbol,
+}
+
+#[derive(Diagnostic)]
 #[diag(
     "#[thread_local] does not support implicit nested statics, please create explicit static items and refer to them instead"
 )]
