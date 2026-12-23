@@ -9,8 +9,6 @@ use rustc_middle::ty::{self, Ty, TyCtxt, Unnormalized};
 #[derive(Clone, Default, Hash, Encodable, Decodable)]
 pub struct CapturePlan {
     pub optimized: BTreeSet<(u128, u128)>,
-    pub before_isel: BTreeSet<(u128, u128)>,
-    pub machine: BTreeSet<(u128, u128)>,
 }
 
 impl CapturePlan {
@@ -34,17 +32,14 @@ impl CapturePlan {
                 "resolving measurement stage for {}: {error:?}", key.provider,
             )))?;
             let kind = stage.ty_adt_def().and_then(|adt| tcx.lang_items().from_def_id(adt.did()));
-            let origins = match kind {
-                Some(LangItem::MeasurementOptimizedIr) => &mut plan.optimized,
-                Some(LangItem::MeasurementBeforeInstructionSelection) => &mut plan.before_isel,
-                Some(LangItem::MeasurementMachineCode) => &mut plan.machine,
-                _ => return Err(tcx.dcx().span_err(span, format!(
+            if kind != Some(LangItem::MeasurementOptimizedIr) {
+                return Err(tcx.dcx().span_err(span, format!(
                     "measurement provider {} selected unknown stage {stage}", key.provider,
-                ))),
-            };
+                )));
+            }
             let instance = instance_id(tcx, key.target);
             let region = region_id(tcx, key.target, declaration.region);
-            origins.insert((u128::from_le_bytes(instance.to_le_bytes()), u128::from_le_bytes(region.to_le_bytes())));
+            plan.optimized.insert((u128::from_le_bytes(instance.to_le_bytes()), u128::from_le_bytes(region.to_le_bytes())));
             }
         }
         Ok(plan)
@@ -63,8 +58,6 @@ impl SourcePlans {
         for cgu in tcx.collect_and_partition_mono_items(()).codegen_units {
             let plan = CapturePlan::from_cgu(tcx, cgu)?;
             plans.all.optimized.extend(&plan.optimized);
-            plans.all.before_isel.extend(&plan.before_isel);
-            plans.all.machine.extend(&plan.machine);
             plans.by_module.insert(cgu.name().as_str().as_bytes().to_vec(), plan);
         }
         Ok(plans)
@@ -88,7 +81,7 @@ impl SourcePlans {
 pub use rustc_middle::middle::measurement::{FunctionCosts, FunctionSubtarget, InstructionCosts, IrObservations, Observed, Snapshot};
 
 
-const OBSERVATION_HEADER: &[u8] = b"rustc-ir-observations\0\x03";
+const OBSERVATION_HEADER: &[u8] = b"rustc-ir-observations\0\x04";
 const DIGEST_BYTES: usize = 32;
 
 pub fn write_observations(

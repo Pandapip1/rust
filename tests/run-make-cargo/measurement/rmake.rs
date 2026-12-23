@@ -12,7 +12,6 @@ fn field<'a>(line: &'a str, key: &str) -> &'a str {
 
 #[derive(Debug, Eq, Ord, PartialEq, PartialOrd)]
 struct Case<'a> {
-    stage: &'a str,
     unit: &'a str,
     symbol: &'a str,
     function: usize,
@@ -26,7 +25,6 @@ fn cases<'a>(events: &'a str, provider: bool) -> BTreeMap<Case<'a>, Option<(i64,
     let mut answers = BTreeMap::new();
     for line in events.lines().filter(|line| line.contains(marker)) {
         let case = Case {
-            stage: field(line, "stage"),
             unit: field(line, "unit_hex"),
             symbol: field(line, "symbol_hex"),
             function: field(line, "module_index").parse().unwrap(),
@@ -71,26 +69,24 @@ fn check_live_costs(events: &str) {
     for (key, value) in &public {
         assert_eq!(live.get(key), Some(value), "public result differs for {key:?}");
     }
-    for stage in ["optimized", "before-instruction-selection"] {
-        let mut expected = BTreeMap::new();
-        for line in events.lines().filter(|line| line.contains("verified live instruction costs")) {
-            if field(line, "stage") == stage && field(line, "symbol_hex") == symbol_hex {
-                let key = (field(line, "unit_hex"), field(line, "module_index").parse::<usize>().unwrap());
-                let queries: usize = field(line, "queries").parse().unwrap();
-                assert!(queries > 0 && queries % 4 == 0, "{line}");
-                assert!(expected.insert(key, queries).is_none(), "duplicate verification for {line}");
-            }
+    let mut expected = BTreeMap::new();
+    for line in events.lines().filter(|line| line.contains("verified live instruction costs")) {
+        if field(line, "symbol_hex") == symbol_hex {
+            let key = (field(line, "unit_hex"), field(line, "module_index").parse::<usize>().unwrap());
+            let queries: usize = field(line, "queries").parse().unwrap();
+            assert!(queries > 0 && queries % 4 == 0, "{line}");
+            assert!(expected.insert(key, queries).is_none(), "duplicate verification for {line}");
         }
-        assert!(!expected.is_empty(), "no live TTI verification for {stage} {symbol} in {events}");
-        let mut counts = BTreeMap::new();
-        for (key, value) in &live {
-            if key.stage == stage && key.symbol == symbol_hex {
-                assert_eq!(public.get(key), Some(value), "missing public result for {key:?}");
-                *counts.entry((key.unit, key.function)).or_insert(0_usize) += 1;
-            }
-        }
-        assert_eq!(counts, expected, "incomplete live results for {stage} {symbol}");
     }
+    assert!(!expected.is_empty(), "no live TTI verification for {symbol} in {events}");
+    let mut counts = BTreeMap::new();
+    for (key, value) in &live {
+        if key.symbol == symbol_hex {
+            assert_eq!(public.get(key), Some(value), "missing public result for {key:?}");
+            *counts.entry((key.unit, key.function)).or_insert(0_usize) += 1;
+        }
+    }
+    assert_eq!(counts, expected, "incomplete live results for {symbol}");
 }
 
 fn main() {

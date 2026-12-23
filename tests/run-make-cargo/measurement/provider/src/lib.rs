@@ -1,23 +1,26 @@
-use proc_macro::measurement::{
-    BeforeInstructionSelection, CostKind, IrRegion, MachineCode, Measurement, ObjectRegion,
-    OptimizedIr, Stage, Value,
-};
+use proc_macro::measurement::{CostKind, IrRegion, Measurement, OptimizedIr, Value};
+
+fn instructions(region: &IrRegion<OptimizedIr>) -> u128 {
+    let mut count = 0_u128;
+    for snapshot in region.snapshots() {
+        for function in snapshot.functions() {
+            for block in function.blocks() {
+                count += block.instructions().count() as u128;
+            }
+        }
+    }
+    count
+}
 
 #[measurement]
 pub struct Size;
 
 impl Measurement for Size {
-    type Stage = MachineCode;
+    type Stage = OptimizedIr;
     type Result = usize;
 
-    fn measure(region: ObjectRegion) -> Value {
-        let mut bytes = 0_u128;
-        for copy in region.copies() {
-            for block in copy.blocks() {
-                bytes += block.bytes().len() as u128;
-            }
-        }
-        Value::Scalar(bytes)
+    fn measure(region: IrRegion<OptimizedIr>) -> Value {
+        Value::Scalar(instructions(&region))
     }
 }
 
@@ -25,14 +28,14 @@ impl Measurement for Size {
 pub struct Blocks;
 
 impl Measurement for Blocks {
-    type Stage = MachineCode;
+    type Stage = OptimizedIr;
     type Result = u64;
 
-    fn measure(region: ObjectRegion) -> Value {
+    fn measure(region: IrRegion<OptimizedIr>) -> Value {
         let mut count = 0_u128;
-        for copy in region.copies() {
-            for _ in copy.blocks() {
-                count += 1;
+        for snapshot in region.snapshots() {
+            for function in snapshot.functions() {
+                count += function.blocks().count() as u128;
             }
         }
         Value::Scalar(count)
@@ -43,7 +46,7 @@ fn hex(bytes: Vec<u8>) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn inspect<S: Stage>(region: IrRegion<S>, stage: &str) -> Value {
+fn inspect(region: IrRegion<OptimizedIr>) -> Value {
     let mut instructions = 0_u128;
     let mut available = 0_u128;
     let mut unavailable = 0_u128;
@@ -68,7 +71,7 @@ fn inspect<S: Stage>(region: IrRegion<S>, stage: &str) -> Value {
                         let raw = value.map(|cost| cost.numerator);
                         let scale = value.map(|cost| cost.denominator.get());
                         eprintln!(
-                            "provider TTI case stage={stage} unit_hex={unit_hex} symbol_hex={symbol_hex} \
+                            "provider TTI case unit_hex={unit_hex} symbol_hex={symbol_hex} \
                              module_index={module_index} block={block} instruction={instruction} \
                              kind={kind:?} available={available_cost} numerator={raw:?} denominator={scale:?}"
                         );
@@ -101,19 +104,7 @@ impl Measurement for Optimized {
     type Result = (u64, u64, u64, i128);
 
     fn measure(region: IrRegion<OptimizedIr>) -> Value {
-        inspect(region, "optimized")
-    }
-}
-
-#[measurement]
-pub struct BeforeSelection;
-
-impl Measurement for BeforeSelection {
-    type Stage = BeforeInstructionSelection;
-    type Result = (u64, u64, u64, i128);
-
-    fn measure(region: IrRegion<BeforeInstructionSelection>) -> Value {
-        inspect(region, "before-instruction-selection")
+        inspect(region)
     }
 }
 
@@ -121,28 +112,22 @@ impl Measurement for BeforeSelection {
 pub struct Scaled<T, const N: usize>(std::marker::PhantomData<T>);
 
 impl<T, const N: usize> Measurement for Scaled<T, N> {
-    type Stage = MachineCode;
+    type Stage = OptimizedIr;
     type Result = usize;
 
-    fn measure(region: ObjectRegion) -> Value {
-        let mut bytes = 0_u128;
-        for copy in region.copies() {
-            for block in copy.blocks() {
-                bytes += block.bytes().len() as u128;
-            }
-        }
-        Value::Scalar(bytes * N as u128)
+    fn measure(region: IrRegion<OptimizedIr>) -> Value {
+        Value::Scalar(instructions(&region) * N as u128)
     }
 }
 
 #[measurement]
-pub struct ByteCount(usize);
+pub struct InstructionCount(usize);
 
-impl Measurement for ByteCount {
-    type Stage = MachineCode;
+impl Measurement for InstructionCount {
+    type Stage = OptimizedIr;
     type Result = Self;
 
-    fn measure(region: ObjectRegion) -> Value {
+    fn measure(region: IrRegion<OptimizedIr>) -> Value {
         Value::Fields(vec![Size::measure(region)])
     }
 }
@@ -151,21 +136,21 @@ std::thread_local! {
     static DROPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-impl ByteCount {
+impl InstructionCount {
     #[inline(never)]
     pub fn dropped() -> usize {
         DROPPED.get()
     }
 }
 
-impl AsRef<usize> for ByteCount {
+impl AsRef<usize> for InstructionCount {
     #[inline(never)]
     fn as_ref(&self) -> &usize {
         &self.0
     }
 }
 
-impl Drop for ByteCount {
+impl Drop for InstructionCount {
     #[inline(never)]
     fn drop(&mut self) {
         DROPPED.set(DROPPED.get() + self.0);
@@ -176,10 +161,10 @@ impl Drop for ByteCount {
 pub struct BadVariant;
 
 impl Measurement for BadVariant {
-    type Stage = MachineCode;
+    type Stage = OptimizedIr;
     type Result = Option<u8>;
 
-    fn measure(_: ObjectRegion) -> Value {
+    fn measure(_: IrRegion<OptimizedIr>) -> Value {
         Value::Variant((u32::MAX, vec![]))
     }
 }
@@ -188,10 +173,10 @@ impl Measurement for BadVariant {
 pub struct BadBool;
 
 impl Measurement for BadBool {
-    type Stage = MachineCode;
+    type Stage = OptimizedIr;
     type Result = bool;
 
-    fn measure(_: ObjectRegion) -> Value {
+    fn measure(_: IrRegion<OptimizedIr>) -> Value {
         Value::Scalar(2)
     }
 }

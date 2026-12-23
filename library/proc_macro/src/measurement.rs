@@ -42,40 +42,6 @@ impl Stage for OptimizedIr {
     type Region<'a> = IrRegion<'a, Self>;
 }
 
-#[doc = "LLVM IR immediately before instruction selection."]
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-#[cfg_attr(not(bootstrap), lang = "measurement_before_instruction_selection")]
-pub enum BeforeInstructionSelection {}
-
-#[unstable(feature = "proc_macro_internals", issue = "none")]
-impl private::Sealed for BeforeInstructionSelection {
-    fn invoke<P: Measurement<Stage = Self>>(handle: u32) -> Value {
-        P::measure(IrRegion { handle, lifetime: std::marker::PhantomData })
-    }
-}
-
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-impl Stage for BeforeInstructionSelection {
-    type Region<'a> = IrRegion<'a, Self>;
-}
-
-#[doc = "The native code emitted in the final object files."]
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-#[cfg_attr(not(bootstrap), lang = "measurement_machine_code")]
-pub enum MachineCode {}
-
-#[unstable(feature = "proc_macro_internals", issue = "none")]
-impl private::Sealed for MachineCode {
-    fn invoke<P: Measurement<Stage = Self>>(handle: u32) -> Value {
-        P::measure(ObjectRegion { handle, lifetime: std::marker::PhantomData })
-    }
-}
-
-#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-impl Stage for MachineCode {
-    type Region<'a> = ObjectRegion<'a>;
-}
-
 #[doc = "A measured IR region in the selected compiler stage."]
 #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
 pub struct IrRegion<'a, S: Stage> {
@@ -103,9 +69,6 @@ macro_rules! handle {
     };
 }
 
-handle!(ObjectRegion, "A measured region in the emitted native objects.");
-handle!(ObjectCopy, "An emitted copy of a concrete instantiation.");
-handle!(ObjectBlock, "A native block contributing to the measured region.");
 handle!(IrSnapshot, "A complete immutable module captured at the observation point.");
 handle!(IrFunction, "A function with instruction costs captured at this observation point.");
 handle!(IrBlock, "A basic block in a captured IR function.");
@@ -122,22 +85,6 @@ macro_rules! children {
             }).collect::<Vec<_>>().into_iter()
         }
     };
-}
-
-impl<'a> ObjectRegion<'a> {
-    children!(copies, ObjectCopy, object_copies, "The emitted copies of the concrete instance.");
-}
-
-impl<'a> ObjectCopy<'a> {
-    children!(blocks, ObjectBlock, object_blocks, "The contributing native blocks.");
-}
-
-impl ObjectBlock<'_> {
-    #[doc = "Reads the emitted bytes of this native block."]
-    #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
-    pub fn bytes(&self) -> Vec<u8> {
-        crate::bridge::client::Methods::object_block_bytes(self.handle)
-    }
 }
 
 impl<'a, S: Stage> IrRegion<'a, S> {

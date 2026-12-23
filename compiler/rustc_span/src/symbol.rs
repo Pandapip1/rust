@@ -1289,8 +1289,6 @@ symbols! {
         measure,
         measured,
         measurement,
-        measurement_before_instruction_selection,
-        measurement_machine_code,
         measurement_optimized_ir,
         measurement_result,
         measurement_stage,

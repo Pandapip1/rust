@@ -263,8 +263,6 @@ language_item_table! {
     MeasurementStage,        sym::measurement_stage,   measurement_stage,          Target::AssocTy,        GenericRequirement::Exact(0);
     MeasurementResult,       sym::measurement_result,  measurement_result,         Target::AssocTy,        GenericRequirement::Exact(0);
     MeasurementOptimizedIr, sym::measurement_optimized_ir, measurement_optimized_ir, Target::Enum, GenericRequirement::Exact(0);
-    MeasurementBeforeInstructionSelection, sym::measurement_before_instruction_selection, measurement_before_instruction_selection, Target::Enum, GenericRequirement::Exact(0);
-    MeasurementMachineCode, sym::measurement_machine_code, measurement_machine_code, Target::Enum, GenericRequirement::Exact(0);
 
     Future,                  sym::future_trait,        future_trait,               Target::Trait,          GenericRequirement::Exact(0);
     FutureOutput,            sym::future_output,       future_output,              Target::AssocTy,        GenericRequirement::Exact(0);

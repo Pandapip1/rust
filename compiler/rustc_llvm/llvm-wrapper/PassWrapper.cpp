@@ -4,7 +4,6 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/ScopeExit.h"
 #include "llvm/Analysis/Lint.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
@@ -477,19 +476,12 @@ static CodeGenFileType fromRust(LLVMRustFileType Type) {
   }
 }
 
-using LLVMRustObserveIR = void (*)(void *, LLVMTargetMachineRef, LLVMModuleRef,
-                                   LLVMValueRef);
-
-using LLVMRustMatchOrigin = bool (*)(void *, uint64_t, uint64_t, uint64_t,
+using LLVMRustVisitOrigin = void (*)(void *, uint64_t, uint64_t, uint64_t,
                                      uint64_t);
 
-extern "C" LLVMRustResult LLVMRustHasMeasurementOrigin(
-    LLVMModuleRef M, LLVMValueRef Active, void *Context,
-    LLVMRustMatchOrigin Match, bool *Found) {
-  *Found = false;
+extern "C" LLVMRustResult LLVMRustVisitMeasurementOrigins(
+    LLVMModuleRef M, void *Context, LLVMRustVisitOrigin Visit) {
   for (const Function &F : *unwrap(M)) {
-    if (Active && &F != unwrap(Active))
-      continue;
     for (const BasicBlock &BB : F) {
       for (const Instruction &I : BB) {
         const MDNode *Contributions = I.getMetadata("llvm.measurement");
@@ -510,7 +502,7 @@ extern "C" LLVMRustResult LLVMRustHasMeasurementOrigin(
           }
           const uint64_t *A = Instance->getValue().getRawData();
           const uint64_t *B = Region->getValue().getRawData();
-          *Found |= Match(Context, A[0], A[1], B[0], B[1]);
+          Visit(Context, A[0], A[1], B[0], B[1]);
         }
       }
     }
@@ -613,9 +605,7 @@ extern "C" void LLVMRustVisitInstructionCosts(
 extern "C" LLVMRustResult
 LLVMRustWriteOutputFile(LLVMTargetMachineRef Target, LLVMPassManagerRef PMR,
                         LLVMModuleRef M, const char *Path, const char *DwoPath,
-                        LLVMRustFileType RustFileType, bool VerifyIR,
-                        void *ObserverContext,
-                        LLVMRustObserveIR ObserveBeforeISel) {
+                        LLVMRustFileType RustFileType, bool VerifyIR) {
   llvm::legacy::PassManager *PM = unwrap<llvm::legacy::PassManager>(PMR);
   auto FileType = fromRust(RustFileType);
 
@@ -630,18 +620,6 @@ LLVMRustWriteOutputFile(LLVMTargetMachineRef Target, LLVMPassManagerRef PMR,
   }
 
   auto *TM = unwrap(Target);
-
-  auto PreviousObserver = TM->getPreISelObserver();
-  if (ObserveBeforeISel)
-    TM->setPreISelObserver([&](const Function &F) {
-      if (PreviousObserver)
-        PreviousObserver(F);
-      ObserveBeforeISel(ObserverContext, Target, wrap(F.getParent()), wrap(&F));
-    });
-  auto RestoreObserver = make_scope_exit([&] {
-    if (ObserveBeforeISel)
-      TM->setPreISelObserver(std::move(PreviousObserver));
-  });
   auto BOS = buffer_ostream(OS);
   auto Emit = [&](raw_pwrite_stream *DWO) {
     if (TM->addPassesToEmitFile(*PM, BOS, DWO, FileType, !VerifyIR)) {

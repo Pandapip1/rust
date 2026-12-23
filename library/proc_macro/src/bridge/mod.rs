@@ -18,9 +18,6 @@ use crate::{Delimiter, Level};
 macro_rules! measurement_api {
     ($m:ident) => {
         $m! {
-            ObjectCopies: fn object_copies(region: u32) -> Vec<u32>;
-            ObjectBlocks: fn object_blocks(copy: u32) -> Vec<u32>;
-            ObjectBlockBytes: fn object_block_bytes(block: u32) -> Vec<u8>;
             IrSnapshots: fn ir_snapshots(region: u32) -> Vec<u32>;
             IrBitcode: fn ir_bitcode(snapshot: u32) -> Vec<u8>;
             IrModuleIdentifier: fn ir_module_identifier(snapshot: u32) -> Vec<u8>;

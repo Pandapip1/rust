@@ -1,14 +1,13 @@
 use std::hint::black_box;
 
-type Bytes = metrics::Size;
+type Instructions = metrics::Size;
 
 #[inline(never)]
-#[measure(Bytes)]
-#[measure(metrics::ByteCount)]
+#[measure(Instructions)]
+#[measure(metrics::InstructionCount)]
 #[measure(metrics::Scaled<T, 2>)]
 #[measure(metrics::Scaled<T, 3>)]
 #[measure(metrics::Optimized)]
-#[measure(metrics::BeforeSelection)]
 fn fold<T: Copy + Into<u64>>(input: &[T]) -> u64 {
     let mut sum = 0;
     #[measure(metrics::Size, name = scan)]
@@ -22,7 +21,7 @@ fn fold<T: Copy + Into<u64>>(input: &[T]) -> u64 {
 }
 
 const fn loop_size() -> usize {
-    measured!(Bytes, fold::<u32>, scan)
+    measured!(Instructions, fold::<u32>, scan)
 }
 
 #[inline(never)]
@@ -37,7 +36,6 @@ const BLOCKS: u64 = measured!(metrics::Blocks, fold::<u32>, scan);
 
 type Costs = (u64, u64, u64, i128);
 const OPTIMIZED: Costs = measured!(metrics::Optimized, fold::<u32>);
-const BEFORE_SELECTION: Costs = measured!(metrics::BeforeSelection, fold::<u32>);
 
 #[measure(metrics::Scaled<T, 2>)]
 #[measure(metrics::Scaled<U, 2>)]
@@ -82,29 +80,27 @@ fn main() {
     }
     assert!(eliminated(black_box(true)));
     assert_eq!(measured!(metrics::Blocks, eliminated, gone), 0);
-    for (instructions, available, unavailable, _) in [OPTIMIZED, BEFORE_SELECTION] {
-        assert!(instructions > 0);
-        assert!(available > 0);
-        assert_eq!(available + unavailable, 4 * instructions);
-    }
+    let (instructions, available, unavailable, _) = OPTIMIZED;
+    assert!(instructions > 0);
+    assert!(available > 0);
+    assert_eq!(available + unavailable, 4 * instructions);
     assert_eq!(OPTIMIZED, measured!(metrics::Optimized, fold::<u32>));
-    assert_eq!(BEFORE_SELECTION, measured!(metrics::BeforeSelection, fold::<u32>));
     assert_eq!(fold(black_box(&[1_u32, 2, 3])), 6);
     assert_eq!(fold(black_box(&[3_u8, 4])), 7);
     let runtime = black_box(loop_size as fn() -> usize);
     assert_eq!(runtime(), LOOP_SIZE);
     assert!(LOOP_SIZE > 0);
     assert!(FUNCTION_SIZE >= LOOP_SIZE);
-    const COUNT: metrics::ByteCount = measured!(metrics::ByteCount, fold::<u32>);
+    const COUNT: metrics::InstructionCount = measured!(metrics::InstructionCount, fold::<u32>);
     let from_const = COUNT;
-    let from_data = measured!(metrics::ByteCount, fold::<u32>);
-    assert_eq!(metrics::ByteCount::dropped(), 0);
+    let from_data = measured!(metrics::InstructionCount, fold::<u32>);
+    assert_eq!(metrics::InstructionCount::dropped(), 0);
     assert_eq!(*from_const.as_ref(), FUNCTION_SIZE);
     assert_eq!(*from_data.as_ref(), FUNCTION_SIZE);
     drop(from_const);
-    assert_eq!(metrics::ByteCount::dropped(), FUNCTION_SIZE);
+    assert_eq!(metrics::InstructionCount::dropped(), FUNCTION_SIZE);
     drop(from_data);
-    assert_eq!(metrics::ByteCount::dropped(), 2 * FUNCTION_SIZE);
+    assert_eq!(metrics::InstructionCount::dropped(), 2 * FUNCTION_SIZE);
     type Double<T> = metrics::Scaled<T, 2>;
     const DOUBLE: usize = measured!(Double<u32>, fold::<u32>);
     assert_eq!(DOUBLE, FUNCTION_SIZE * 2);
@@ -112,6 +108,6 @@ fn main() {
     assert_eq!(measured!(Double<u8>, fold::<u32>, scan), LOOP_SIZE * 2);
     assert_eq!(measured!(Double<u16>, fold::<u32>, scan), LOOP_SIZE * 2);
     assert!(BLOCKS > 0);
-    assert!(measured!(Bytes, fold::<u8>, scan) > 0);
+    assert!(measured!(Instructions, fold::<u8>, scan) > 0);
     assert!(self_read(black_box(10)) > 10);
 }

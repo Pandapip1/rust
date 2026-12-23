@@ -752,7 +752,6 @@ pub(crate) enum LiveCostKind {
     Latency, CodeSize, SizeAndLatency, ReciprocalThroughput,
 }
 
-pub(crate) type ObserveIR = unsafe extern "C" fn(*mut c_void, &TargetMachine, &Module, Option<&Value>);
 pub(crate) type RecordInstructionCosts =
     unsafe extern "C" fn(*mut c_void, usize, &[InstructionCost; 4], i64);
 
@@ -2451,12 +2450,10 @@ unsafe extern "C" {
         target: &TargetMachine, instruction: &Value, kind: LiveCostKind,
         out: &mut InstructionCost, scale: &mut i64,
     );
-    pub(crate) fn LLVMRustHasMeasurementOrigin(
+    pub(crate) fn LLVMRustVisitMeasurementOrigins(
         module: &Module,
-        function: Option<&Value>,
         context: *mut c_void,
-        predicate: unsafe extern "C" fn(*mut c_void, u64, u64, u64, u64) -> bool,
-        found: &mut bool,
+        visit: unsafe extern "C" fn(*mut c_void, u64, u64, u64, u64),
     ) -> LLVMRustResult;
     pub(crate) fn LLVMRustModuleBitcode(module: &Module, buffer: &RustString);
     pub(crate) fn LLVMRustVisitInstructionCosts(
@@ -2473,8 +2470,6 @@ unsafe extern "C" {
         DwoOutput: *const c_char,
         FileType: FileType,
         VerifyIR: bool,
-        observer_context: *mut c_void,
-        observe_before_isel: Option<ObserveIR>,
     ) -> LLVMRustResult;
     pub(crate) fn LLVMRustOptimize<'a>(
         M: &'a Module,
