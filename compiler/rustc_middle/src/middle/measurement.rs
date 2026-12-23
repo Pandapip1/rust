@@ -1,9 +1,27 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
-use rustc_hir::def_id::DefId;
+use rustc_hir::def_id::{CrateNum, DefId, LOCAL_CRATE, StableCrateId};
 use rustc_macros::{Decodable, Encodable, StableHash};
+use rustc_session::config::CrateType;
 use rustc_span::{Span, Symbol};
+
+use crate::ty::TyCtxt;
+
+/// Whether `cnum` is one of the crates `-Z measurement-workspace` names: its StableCrateId is the
+/// one rustc derives from that entry's crate name and metadata.
+pub fn is_workspace_crate(tcx: TyCtxt<'_>, cnum: CrateNum) -> bool {
+    let is_exe = cnum == LOCAL_CRATE && tcx.crate_types().contains(&CrateType::Executable);
+    let stable_crate_id = tcx.stable_crate_id(cnum);
+    tcx.sess.opts.unstable_opts.measurement_workspace.iter().any(|entry| {
+        StableCrateId::new(
+            Symbol::intern(&entry.crate_name),
+            is_exe,
+            vec![entry.metadata.clone()],
+            tcx.sess.cfg_version,
+        ) == stable_crate_id
+    })
+}
 
 #[derive(Debug, Default, Encodable, Decodable)]
 pub struct IrObservations {

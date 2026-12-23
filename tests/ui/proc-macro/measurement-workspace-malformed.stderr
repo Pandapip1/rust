@@ -1,0 +1,2 @@
+error: incorrect value `fpgacc_core=0123,no_metadata` for unstable option `measurement-workspace` - a comma-separated list of `crate_name=metadata` pairs was expected
+

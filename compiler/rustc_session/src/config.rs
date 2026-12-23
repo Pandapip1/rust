@@ -952,6 +952,14 @@ impl OutputTypes {
 #[derive(Clone)]
 pub struct Externs(BTreeMap<String, ExternEntry>);
 
+/// A crate of the Cargo workspace being built, given to `-Z measurement-workspace` by the
+/// `--crate-name` and `-C metadata` Cargo passes when compiling it.
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub struct MeasurementWorkspaceCrate {
+    pub crate_name: String,
+    pub metadata: String,
+}
+
 /// The host proc-macro dylibs of measurement providers, by crate name, given with
 /// `--extern measurement,noprelude:name=path`. They are loaded only to run providers and
 /// never enter the extern prelude or the ordinary `--extern` map.
@@ -3462,6 +3470,7 @@ pub(crate) mod dep_tracking {
     impl_dep_tracking_hash_via_hash!(
         (),
         AnnotateMoves,
+        MeasurementWorkspaceCrate,
         AutoDiff,
         Offload,
         bool,

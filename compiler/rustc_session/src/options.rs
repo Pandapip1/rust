@@ -822,6 +822,8 @@ mod desc {
     pub(crate) const parse_autodiff: &str = "a comma separated list of settings: `Enable`, `PrintSteps`, `PrintTA`, `PrintTAFn`, `PrintAA`, `PrintPerf`, `PrintModBefore`, `PrintModAfter`, `PrintModFinal`, `PrintPasses`, `NoPostopt`, `LooseTypes`, `Inline`, `NoTT`";
     pub(crate) const parse_offload: &str = "a comma separated list of settings: `Host=<Absolute-Path>`, `HostMetadata=<Absolute-Path>`, `Device` (empty manifest) or `Device=<Absolute-Path>`, `Test`";
     pub(crate) const parse_comma_list: &str = "a comma-separated list of strings";
+    pub(crate) const parse_measurement_workspace: &str =
+        "a comma-separated list of `crate_name=metadata` pairs";
     pub(crate) const parse_opt_comma_list: &str = parse_comma_list;
     pub(crate) const parse_number: &str = "a number";
     pub(crate) const parse_opt_number: &str = parse_number;
@@ -1146,6 +1148,24 @@ pub mod parse {
         } else {
             false
         }
+    }
+
+    pub(crate) fn parse_measurement_workspace(
+        slot: &mut Vec<MeasurementWorkspaceCrate>,
+        v: Option<&str>,
+    ) -> bool {
+        let Some(v) = v else { return false };
+        let entries = v
+            .split(',')
+            .map(|entry| {
+                let (crate_name, metadata) = entry.split_once('=')?;
+                (!crate_name.is_empty()).then(|| MeasurementWorkspaceCrate {
+                    crate_name: crate_name.to_owned(),
+                    metadata: metadata.to_owned(),
+                })
+            })
+            .collect::<Option<Vec<_>>>();
+        entries.map(|entries| slot.extend(entries)).is_some()
     }
 
     pub(crate) fn parse_comma_list(slot: &mut Vec<String>, v: Option<&str>) -> bool {
@@ -2632,6 +2652,9 @@ options! {
     maximal_hir_to_mir_coverage: bool = (false, parse_bool, [TRACKED],
         "save as much information as possible about the correspondence between MIR and HIR \
         as source scopes (default: no)"),
+    measurement_workspace: Vec<MeasurementWorkspaceCrate> = (Vec::new(), parse_measurement_workspace, [TRACKED],
+        "the crates of the Cargo workspace being built, whose loops on measured paths need \
+        markers, as `crate_name=metadata` pairs (comma separated)"),
     merge_functions: Option<MergeFunctions> = (None, parse_merge_functions, [TRACKED],
         "control the operation of the MergeFunctions LLVM pass, taking \
         the same values as the target option of the same name"),
