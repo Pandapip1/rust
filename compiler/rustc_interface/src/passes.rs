@@ -1115,6 +1115,10 @@ fn run_required_analyses(tcx: TyCtxt<'_>) {
                     tcx.ensure_ok().check_externally_implementable_items(())
                 });
 
+                sess.time("check_measurement_statics", || {
+                    rustc_passes::measurement::check_measurement_statics(tcx)
+                });
+
                 sess.time("looking_for_derive_registrar", || {
                     tcx.ensure_ok().proc_macro_decls_static(())
                 });

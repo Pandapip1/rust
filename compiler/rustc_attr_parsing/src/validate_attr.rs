@@ -65,6 +65,14 @@ pub fn check_attr(psess: &ParseSess, attr: &Attribute) {
     }
 }
 
+pub const MEASUREMENT_ATTRIBUTES: &[Symbol] = &[
+    sym::measure,
+    sym::measurement_accumulator,
+    sym::measurement_ir_hash,
+    sym::measurement_triple,
+    sym::measurement_min_iteration,
+];
+
 pub fn parse_measure<'a>(
     psess: &'a ParseSess,
     attr: &Attribute,

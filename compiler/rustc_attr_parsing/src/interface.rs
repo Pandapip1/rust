@@ -396,6 +396,43 @@ impl<'sess> AttributeParser<'sess> {
                             self.should_emit.emit_err(self.dcx().struct_span_err(attr_span, message));
                             continue;
                         }
+                    } else if let [
+                        name @ (sym::measurement_accumulator
+                        | sym::measurement_ir_hash
+                        | sym::measurement_triple
+                        | sym::measurement_min_iteration),
+                    ] = parts.as_slice()
+                    {
+                        self.check_attribute_safety(
+                            &attr_path,
+                            inner_span,
+                            n.item.unsafety,
+                            AttributeSafety::Normal,
+                            &mut emit_lint,
+                        );
+                        let (expected, description) = if *name == sym::measurement_accumulator {
+                            (Target::Static, "statics")
+                        } else {
+                            (Target::ForeignStatic, "foreign statics")
+                        };
+                        if target != expected {
+                            self.should_emit.emit_err(self.dcx().struct_span_err(
+                                attr_span,
+                                format!("`#[{name}]` only applies to {description}"),
+                            ));
+                            continue;
+                        }
+                        let Some(ast::MeasurementAttr { region, .. }) = attr.measurement() else { continue };
+                        let named = *name == sym::measurement_min_iteration;
+                        if named != region.is_some() {
+                            let message = if named {
+                                format!("`#[{name}]` requires `name = <marker>`")
+                            } else {
+                                format!("`#[{name}]` takes no name")
+                            };
+                            self.should_emit.emit_err(self.dcx().struct_span_err(attr_span, message));
+                            continue;
+                        }
                     } else if let Some(accept) = ATTRIBUTE_PARSERS.accepters.get(parts.as_slice()) {
                         self.check_attribute_safety(
                             &attr_path,
@@ -593,6 +630,10 @@ impl<'sess> AttributeParser<'sess> {
             &[sym::cfg],
             &[sym::cfg_attr],
             &[sym::measure],
+            &[sym::measurement_accumulator],
+            &[sym::measurement_ir_hash],
+            &[sym::measurement_triple],
+            &[sym::measurement_min_iteration],
         ];
 
         ATTRIBUTE_PARSERS.accepters.contains_key(path) || SPECIAL_ATTRIBUTES.contains(&path)

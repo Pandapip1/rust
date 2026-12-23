@@ -11,12 +11,13 @@ use rustc_middle::bug;
 use rustc_middle::middle::codegen_fn_attrs::{
     CodegenFnAttrFlags, CodegenFnAttrs, InstrumentFnAttr, PatchableFunctionEntry, SanitizerFnAttrs,
 };
+use rustc_middle::mir::measurement_static_symbol;
 use rustc_middle::mono::Visibility;
 use rustc_middle::query::Providers;
 use rustc_middle::ty::{self as ty, TyCtxt};
 use rustc_session::diagnostics::feature_err;
 use rustc_session::lint;
-use rustc_span::{Span, sym};
+use rustc_span::{Span, Symbol, sym};
 use rustc_target::spec::Os;
 
 use crate::diagnostics;
@@ -597,6 +598,13 @@ fn codegen_fn_attrs(tcx: TyCtxt<'_>, did: LocalDefId) -> CodegenFnAttrs {
     let attrs = tcx.hir_attrs(tcx.local_def_id_to_hir_id(did));
 
     let interesting_spans = process_builtin_attrs(tcx, did, attrs, &mut codegen_fn_attrs);
+    if let Some(measurement) = tcx.resolutions(()).measurement_statics.get(&did) {
+        codegen_fn_attrs.symbol_name = Some(Symbol::intern(&measurement_static_symbol(
+            tcx,
+            measurement.provider,
+            measurement.kind,
+        )));
+    }
     handle_lang_items(tcx, did, &interesting_spans, attrs, &mut codegen_fn_attrs);
     apply_overrides(tcx, did, &mut codegen_fn_attrs);
     check_result(tcx, did, interesting_spans, &codegen_fn_attrs);

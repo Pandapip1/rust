@@ -28,6 +28,7 @@ use rustc_hir::def::Namespace::{self, *};
 use rustc_hir::def::{CtorKind, DefKind, LifetimeRes, NonMacroAttrKind, PartialRes, PerNS};
 use rustc_hir::def_id::{CRATE_DEF_ID, DefId, LOCAL_CRATE, LocalDefId};
 use rustc_hir::{MissingLifetimeKind, PrimTy};
+use rustc_middle::middle::measurement::{MeasurementStatic, MeasurementStaticKind};
 use rustc_middle::middle::resolve_bound_vars::Set1;
 use rustc_middle::ty::{AssocTag, DelegationInfo, Visibility};
 use rustc_middle::{bug, span_bug};
@@ -862,6 +863,9 @@ impl<'ast, 'ra, 'tcx> Visitor<'ast> for LateResolutionVisitor<'_, 'ast, 'ra, 'tc
         with_owner(self, item.id, |this| {
             this.with_lifetime_rib(LifetimeRibKind::Item, |this| this.resolve_item(item))
         });
+        if let ItemKind::Static(..) = item.kind {
+            self.record_measurement_statics(item.id, &item.attrs);
+        }
         self.in_func_body = old_ignore;
         self.diag_metadata.current_item = prev;
     }
@@ -1106,7 +1110,10 @@ impl<'ast, 'ra, 'tcx> Visitor<'ast> for LateResolutionVisitor<'_, 'ast, 'ra, 'tc
                     panic!("unexpanded macro in resolve!")
                 }
             }
-        })
+        });
+        if let ForeignItemKind::Static(..) = foreign_item.kind {
+            self.record_measurement_statics(foreign_item.id, &foreign_item.attrs);
+        }
     }
     fn visit_fn(&mut self, fn_kind: FnKind<'ast>, _: &AttrVec, sp: Span, fn_id: NodeId) {
         let previous_value = self.diag_metadata.current_function;
@@ -2804,6 +2811,38 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
         }
     }
 
+    fn record_measurement_statics(&mut self, id: NodeId, attrs: &[Attribute]) {
+        for attr in attrs {
+            let Some(measurement) = attr.measurement() else { continue };
+            let kind = match (attr.name(), measurement.region) {
+                (Some(sym::measurement_accumulator), None) => MeasurementStaticKind::Accumulator,
+                (Some(sym::measurement_ir_hash), None) => MeasurementStaticKind::IrHash,
+                (Some(sym::measurement_triple), None) => MeasurementStaticKind::Triple,
+                (Some(sym::measurement_min_iteration), Some(name)) => {
+                    MeasurementStaticKind::MinIteration(name.name)
+                }
+                _ => continue,
+            };
+            let provider = &measurement.provider;
+            let res = match &provider.kind {
+                TyKind::Path(None, path) if path.segments.iter().all(|segment| segment.args.is_none()) => {
+                    self.r.partial_res_map.get(&provider.id).and_then(|res| res.full_res())
+                }
+                _ => None,
+            };
+            match res {
+                Some(Res::Def(DefKind::Struct, provider)) => {
+                    let def_id = self.r.local_def_id(id);
+                    self.r.measurement_statics.insert(def_id, MeasurementStatic { provider, kind, span: attr.span });
+                }
+                Some(Res::Err) => {}
+                _ => {
+                    self.r.dcx().span_err(provider.span, "expected a measurement provider");
+                }
+            }
+        }
+    }
+
     fn resolve_item(&mut self, item: &'ast Item) {
         let mod_inner_docs =
             matches!(item.kind, ItemKind::Mod(..)) && rustdoc::inner_docs(&item.attrs);
@@ -2922,6 +2961,9 @@ impl<'a, 'ast, 'ra, 'tcx> LateResolutionVisitor<'a, 'ast, 'ra, 'tcx> {
             ItemKind::Static(ast::StaticItem {
                 ident, ty, expr, define_opaque, eii_impl, ..
             }) => {
+                for attr in &item.attrs {
+                    self.visit_attribute(attr);
+                }
                 self.with_static_rib(def_kind, |this| {
                     this.with_lifetime_rib(LifetimeRibKind::elided(LifetimeRes::Static), |this| {
                         this.visit_ty(ty);

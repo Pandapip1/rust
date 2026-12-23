@@ -261,6 +261,22 @@ impl<'tcx> MeasurementKey<'tcx> {
     }
 }
 
+pub fn measurement_static_symbol(
+    tcx: TyCtxt<'_>,
+    provider: DefId,
+    kind: crate::middle::measurement::MeasurementStaticKind,
+) -> String {
+    use rustc_data_structures::fingerprint::Fingerprint;
+    use rustc_data_structures::stable_hash::{StableHash, StableHasher};
+
+    let fingerprint: Fingerprint = tcx.with_stable_hashing_context(|mut hcx| {
+        let mut hasher = StableHasher::new();
+        (provider, kind).stable_hash(&mut hcx, &mut hasher);
+        hasher.finish()
+    });
+    measurement_symbol(fingerprint)
+}
+
 fn measurement_symbol(fingerprint: rustc_data_structures::fingerprint::Fingerprint) -> String {
     let id = u128::from_le_bytes(fingerprint.to_le_bytes());
     format!("__rust_measurement_{id:032x}")

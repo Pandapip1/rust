@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
 
-use rustc_macros::{Decodable, Encodable};
+use rustc_hir::def_id::DefId;
+use rustc_macros::{Decodable, Encodable, StableHash};
+use rustc_span::{Span, Symbol};
 
 #[derive(Debug, Default, Encodable, Decodable)]
 pub struct IrObservations {
@@ -51,4 +53,19 @@ impl IrObservations {
             Observed::NotReached => Err("the optimized post-LTO IR stage has not completed"),
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, StableHash)]
+pub enum MeasurementStaticKind {
+    Accumulator,
+    IrHash,
+    Triple,
+    MinIteration(Symbol),
+}
+
+#[derive(Clone, Copy, Debug, StableHash)]
+pub struct MeasurementStatic {
+    pub provider: DefId,
+    pub kind: MeasurementStaticKind,
+    pub span: Span,
 }

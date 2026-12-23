@@ -2467,7 +2467,9 @@ impl<'a, 'b> InvocationCollector<'a, 'b> {
 
 impl<'a, 'b> MutVisitor for InvocationCollector<'a, 'b> {
     fn visit_attribute(&mut self, attr: &mut ast::Attribute) {
-        if attr.has_name(sym::measure) && attr.measurement().is_none() {
+        if validate_attr::MEASUREMENT_ATTRIBUTES.iter().any(|&name| attr.has_name(name))
+            && attr.measurement().is_none()
+        {
             match validate_attr::parse_measure(&self.cx.sess.psess, attr) {
                 Ok(measurement) => {
                     let AttrKind::Normal(normal) = &mut attr.kind else { unreachable!() };

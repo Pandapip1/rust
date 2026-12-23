@@ -26,6 +26,7 @@ pub mod input_stats;
 mod lang_items;
 pub mod layout_test;
 mod lib_features;
+pub mod measurement;
 mod reachable;
 pub mod stability;
 mod upvars;

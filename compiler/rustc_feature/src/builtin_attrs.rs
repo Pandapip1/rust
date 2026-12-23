@@ -165,6 +165,10 @@ pub static BUILTIN_ATTRIBUTES: &[Symbol] = &[
     sym::debugger_visualizer,
     sym::collapse_debuginfo,
     sym::measure,
+    sym::measurement_accumulator,
+    sym::measurement_ir_hash,
+    sym::measurement_triple,
+    sym::measurement_min_iteration,
 
     // ==========================================================================
     // Unstable attributes:

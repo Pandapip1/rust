@@ -165,7 +165,9 @@ impl<'hir> LoweringContext<'_, 'hir> {
         attrs: &[Attribute],
         mut body: hir::Expr<'hir>,
     ) -> hir::Expr<'hir> {
-        for measurement in attrs.iter().rev().filter_map(Attribute::measurement) {
+        for measurement in
+            attrs.iter().rev().filter(|attr| attr.has_name(sym::measure)).filter_map(Attribute::measurement)
+        {
             let provider = self.lower_ty_alloc(
                 &measurement.provider,
                 ImplTraitContext::Disallowed(ImplTraitPosition::Path),
