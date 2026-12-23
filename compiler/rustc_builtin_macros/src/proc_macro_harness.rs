@@ -38,7 +38,7 @@ enum ProcMacro {
 
 struct CollectProcMacros<'a> {
     macros: Vec<ProcMacro>,
-    providers: Vec<ast::NodeId>,
+    providers: Vec<(ast::NodeId, Ident)>,
     in_root: bool,
     dcx: DiagCtxtHandle<'a>,
     session: &'a Session,
@@ -91,7 +91,7 @@ pub fn inject(
         return;
     }
 
-    for provider in collect.providers {
+    for &(provider, _) in &collect.providers {
         cx.resolver.declare_measurement_provider(provider);
     }
     if measurement_interface && !sess.opts.output_types.should_codegen()
@@ -99,7 +99,7 @@ pub fn inject(
     {
         return;
     }
-    let decls = mk_decls(&mut cx, &macros);
+    let decls = mk_decls(&mut cx, &macros, &collect.providers);
     krate.items.push(decls);
 }
 
@@ -194,9 +194,11 @@ impl<'a> Visitor<'a> for CollectProcMacros<'a> {
             if self.is_test_crate {
                 return;
             }
-            if let ast::ItemKind::Struct(..) = item.kind {
-                if self.is_proc_macro_crate && self.in_root && item.vis.kind.is_pub() {
-                    self.providers.push(item.id);
+            if let ast::ItemKind::Struct(ident, ref generics, _) = item.kind {
+                if !generics.params.is_empty() {
+                    self.dcx.span_err(item.span, "measurement providers must not be generic");
+                } else if self.is_proc_macro_crate && self.in_root && item.vis.kind.is_pub() {
+                    self.providers.push((item.id, ident));
                 } else {
                     self.dcx.span_err(item.span, "measurement providers must be public structs at the root of a proc-macro crate");
                 }
@@ -302,7 +304,11 @@ impl<'a> Visitor<'a> for CollectProcMacros<'a> {
 //              // ...
 //          ];
 //      }
-fn mk_decls(cx: &mut ExtCtxt<'_>, macros: &[ProcMacro]) -> Box<ast::Item> {
+fn mk_decls(
+    cx: &mut ExtCtxt<'_>,
+    macros: &[ProcMacro],
+    providers: &[(ast::NodeId, Ident)],
+) -> Box<ast::Item> {
     let expn_id = cx.resolver.expansion_for_ast_pass(
         DUMMY_SP,
         AstPass::ProcMacroHarness,
@@ -319,12 +325,15 @@ fn mk_decls(cx: &mut ExtCtxt<'_>, macros: &[ProcMacro]) -> Box<ast::Item> {
     let client_ty = Ident::new(sym::Client, span);
     let expand1 = Ident::new(sym::expand1, span);
     let expand2 = Ident::new(sym::expand2, span);
+    let measurement = Ident::new(sym::measurement, span);
 
     // We add NodeIds to 'resolver.proc_macros' in the order
     // that we generate expressions. The position of each NodeId
     // in the 'proc_macros' Vec corresponds to its position
-    // in the static array that will be generated
-    let decls = macros
+    // in the static array that will be generated.
+    // Measurement providers follow the macros, in the order of
+    // 'resolver.measurement_providers'.
+    let mut decls: ThinVec<_> = macros
         .iter()
         .map(|m| {
             let harness_span = span;
@@ -369,6 +378,15 @@ fn mk_decls(cx: &mut ExtCtxt<'_>, macros: &[ProcMacro]) -> Box<ast::Item> {
             }
         })
         .collect();
+    decls.extend(providers.iter().map(|&(_, provider)| {
+        let path = cx.path_all(
+            span,
+            false,
+            vec![proc_macro, bridge, client, client_ty, measurement],
+            vec![ast::GenericArg::Type(cx.ty_ident(provider.span, provider))],
+        );
+        cx.expr_call(span, cx.expr_path(path), ThinVec::new())
+    }));
 
     let mut decls_static = cx.item_static(
         span,
