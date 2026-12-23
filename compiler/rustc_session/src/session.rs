@@ -510,6 +510,12 @@ impl Session {
         self.opts.test
     }
 
+    /// `--emit=measurement-interface`: a measurement provider's proc-macro crate compiled for
+    /// the target as an rlib with code, without the proc-macro decls.
+    pub fn is_measurement_interface_build(&self) -> bool {
+        self.opts.output_types.contains_key(&OutputType::MeasurementInterface)
+    }
+
     /// `feature` must be a language feature.
     #[track_caller]
     pub fn create_feature_err<'a>(&'a self, err: impl Diagnostic<'a>, feature: Symbol) -> Diag<'a> {

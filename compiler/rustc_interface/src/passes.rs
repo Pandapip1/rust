@@ -296,7 +296,7 @@ fn configure_and_expand(
             sess,
             features,
             resolver,
-            is_proc_macro_crate,
+            is_proc_macro_crate || sess.is_measurement_interface_build(),
             has_proc_macro_decls,
             is_test_crate,
             sess.dcx(),
@@ -1443,6 +1443,16 @@ pub fn collect_crate_types(
 
     // Shadow `sdylib` crate type in interface build.
     if session.opts.unstable_opts.build_sdylib_interface {
+        return vec![CrateType::Rlib];
+    }
+
+    // A measurement provider's target interface is its proc-macro crate built as a target rlib.
+    if session.is_measurement_interface_build() {
+        // JUSTIFICATION: before wrapper fn is available
+        #[allow(rustc::bad_opt_access)]
+        if session.opts.crate_types != [CrateType::ProcMacro] {
+            session.dcx().err("`--emit=measurement-interface` requires `--crate-type proc-macro`");
+        }
         return vec![CrateType::Rlib];
     }
 

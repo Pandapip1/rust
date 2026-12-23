@@ -60,13 +60,6 @@ pub fn inject(
     let ecfg = ExpansionConfig::default(sym::proc_macro, features);
     let mut cx = ExtCtxt::new(sess, ecfg, resolver, None);
 
-    let measurement_interface = sess.opts.output_types.contains_key(
-        &rustc_session::config::OutputType::MeasurementInterface,
-    );
-    if measurement_interface && !is_proc_macro_crate {
-        dcx.err("measurement-interface output requires a proc-macro crate");
-        return;
-    }
     let mut collect = CollectProcMacros {
         macros: Vec::new(),
         providers: Vec::new(),
@@ -94,9 +87,7 @@ pub fn inject(
     for &(provider, _) in &collect.providers {
         cx.resolver.declare_measurement_provider(provider);
     }
-    if measurement_interface && !sess.opts.output_types.should_codegen()
-        && !sess.opts.output_types.contains_key(&rustc_session::config::OutputType::Metadata)
-    {
+    if sess.is_measurement_interface_build() {
         return;
     }
     let decls = mk_decls(&mut cx, &macros, &collect.providers);

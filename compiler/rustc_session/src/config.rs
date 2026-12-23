@@ -801,9 +801,9 @@ define_output_types! {
     },
     MeasurementInterface => {
         shorthand: "measurement-interface",
-        extension: "measurement.rmeta",
-        description: "Generates target type metadata for a measurement provider",
-        default_filename: "libCRATE_NAME.measurement.rmeta",
+        extension: "rlib",
+        description: "Generates the target rlib of a measurement provider's proc-macro crate",
+        default_filename: "libCRATE_NAME.rlib",
         is_text: false,
         compatible_with_cgus_and_single_output: true
     },
@@ -924,8 +924,9 @@ impl OutputTypes {
             | OutputType::LlvmAssembly
             | OutputType::Mir
             | OutputType::Object
+            | OutputType::MeasurementInterface
             | OutputType::Exe => true,
-            OutputType::MeasurementInterface | OutputType::Metadata | OutputType::DepInfo => false,
+            OutputType::Metadata | OutputType::DepInfo => false,
         })
     }
 
@@ -938,10 +939,9 @@ impl OutputTypes {
             | OutputType::LlvmAssembly
             | OutputType::Mir
             | OutputType::Metadata
-            | OutputType::MeasurementInterface
             | OutputType::Object
             | OutputType::DepInfo => false,
-            OutputType::Exe => true,
+            OutputType::MeasurementInterface | OutputType::Exe => true,
         })
     }
 }
