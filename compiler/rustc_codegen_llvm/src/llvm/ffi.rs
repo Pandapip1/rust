@@ -2475,6 +2475,13 @@ unsafe extern "C" {
         Accumulator: size_t,
         Function: &Value,
     ) -> bool;
+    pub(crate) fn LLVMRustVisitModuleMeasurementReach(
+        Reach: &MeasurementReach,
+        Data: &ThinLTOData,
+        ModId: *const c_char,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, size_t, u64),
+    );
     pub(crate) fn LLVMRustFreeMeasurementReach(Reach: &'static mut MeasurementReach);
     pub(crate) fn LLVMRustVisitInstructionCosts(
         function: &Value,

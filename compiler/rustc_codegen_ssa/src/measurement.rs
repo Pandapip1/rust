@@ -81,6 +81,20 @@ pub struct MeasurementPlacement {
 }
 
 impl MeasurementPlacement {
+    pub fn module_key(&self, reached: &BTreeSet<(usize, u64)>) -> u128 {
+        use rustc_data_structures::fingerprint::Fingerprint;
+        use rustc_data_structures::stable_hash::StableHasher;
+        let mut hasher = StableHasher::new();
+        for provider in &self.providers {
+            provider.provider.hash(&mut hasher);
+            provider.accumulator.hash(&mut hasher);
+            provider.host.svh.hash(&mut hasher);
+        }
+        reached.hash(&mut hasher);
+        let value: Fingerprint = hasher.finish();
+        u128::from_le_bytes(value.to_le_bytes())
+    }
+
     pub fn collect(tcx: TyCtxt<'_>) -> Result<Self, ErrorGuaranteed> {
         use rustc_session::config::{CrateType, Lto, ProcMacroExecutionStrategy};
         let sess = tcx.sess;

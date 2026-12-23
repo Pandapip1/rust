@@ -474,7 +474,13 @@ fn thin_lto(
             // prev_key_map, which will force the code to be recompiled.
             let prev =
                 if path.exists() { ThinLTOKeysMap::load_from_file(&path).ok() } else { None };
-            let curr = ThinLTOKeysMap::from_thin_lto_modules(&data, &thin_modules, &module_names, &cgcx.measurement_plan);
+            let curr = ThinLTOKeysMap::from_thin_lto_modules(
+                &data,
+                &thin_modules,
+                &module_names,
+                &cgcx.measurement_plan,
+                &cgcx.measurement_placement,
+            );
             (Some(path), prev, curr)
         } else {
             // If we don't compile incrementally, we don't need to load the
@@ -832,6 +838,7 @@ impl ThinLTOKeysMap {
         modules: &[llvm::ThinLTOModule],
         names: &[CString],
         plans: &rustc_codegen_ssa::measurement::SourcePlans,
+        placement: &rustc_codegen_ssa::measurement::MeasurementPlacement,
     ) -> Self {
         use std::collections::BTreeSet;
         use std::ffi::c_void;
@@ -849,7 +856,12 @@ impl ThinLTOKeysMap {
                 unsafe { llvm::LLVMRustVisitThinLTOInputs(
                     module.identifier, data.0, std::ptr::from_mut(&mut inputs).cast(), collect,
                 ) };
-                let key = format!("{key}.{:032x}", plans.import_key(&inputs));
+                let reached = data.1.module_reach(data.0, module.identifier);
+                let key = format!(
+                    "{key}.{:032x}.{:032x}",
+                    plans.import_key(&inputs),
+                    placement.module_key(&reached),
+                );
                 (module_name_to_str(name).to_string(), key)
             })
             .collect();

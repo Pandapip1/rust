@@ -1,3 +1,6 @@
+use std::collections::BTreeSet;
+use std::ffi::c_void;
+
 use rustc_codegen_ssa::back::write::CodegenContext;
 use rustc_codegen_ssa::block_cost::BlockCostRun;
 
@@ -28,6 +31,27 @@ impl MeasurementReach {
         Self(unsafe {
             llvm::LLVMRustModuleMeasurementReach(llmod, names.as_ptr(), lens.as_ptr(), names.len())
         })
+    }
+
+    pub(crate) fn module_reach(
+        &self,
+        data: &llvm::ThinLTOData,
+        module: *const libc::c_char,
+    ) -> BTreeSet<(usize, u64)> {
+        unsafe extern "C" fn collect(raw: *mut c_void, provider: usize, guid: u64) {
+            unsafe { &mut *raw.cast::<BTreeSet<(usize, u64)>>() }.insert((provider, guid));
+        }
+        let mut reached = BTreeSet::new();
+        unsafe {
+            llvm::LLVMRustVisitModuleMeasurementReach(
+                &*self.0,
+                data,
+                module,
+                std::ptr::from_mut(&mut reached).cast(),
+                collect,
+            )
+        };
+        reached
     }
 
     fn reaches(&self, provider: usize, function: &llvm::Value) -> bool {

@@ -2,6 +2,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use rustc_data_structures::svh::Svh;
 use rustc_fs_util::try_canonicalize;
 use rustc_macros::{Decodable, Encodable};
 use rustc_proc_macro::bridge::client::Client as ProcMacroClient;
@@ -127,6 +128,7 @@ pub unsafe fn load_symbol_from_dylib<T: Copy>(
 #[derive(Clone, Debug, Encodable, Decodable)]
 pub struct MeasurementHost {
     pub dylib: PathBuf,
+    pub svh: Svh,
     pub decls_symbol: String,
     pub index: usize,
 }

@@ -1036,6 +1036,7 @@ impl CrateMetadata {
             data.measurement_providers.decode((self, tcx)).position(|provider| provider == name)?;
         Some(crate::MeasurementHost {
             dylib: self.source().dylib.clone()?,
+            svh: self.root.header.hash,
             decls_symbol: rustc_session::generate_proc_macro_decls_symbol(self.stable_crate_id()),
             index: data.macros.num_elems + position,
         })

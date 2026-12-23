@@ -1610,6 +1610,21 @@ LLVMRustMeasurementReaches(const LLVMRustMeasurementReach *Reach,
          Reach->Reached[Accumulator].contains(*GUID);
 }
 
+extern "C" void LLVMRustVisitModuleMeasurementReach(
+    const LLVMRustMeasurementReach *Reach, const LLVMRustThinLTOData *Data,
+    const char *ModId, void *Context,
+    void (*Visit)(void *, size_t, uint64_t)) {
+  DenseSet<GlobalValue::GUID> Functions;
+  for (const auto &Entry : Data->ModuleToDefinedGVSummaries.lookup(ModId))
+    Functions.insert(Entry.first);
+  for (const auto &[FromModule, GUID, Type] : Data->ImportLists.lookup(ModId))
+    Functions.insert(GUID);
+  for (size_t Idx = 0; Idx != Reach->Reached.size(); ++Idx)
+    for (GlobalValue::GUID GUID : Functions)
+      if (Reach->Reached[Idx].contains(GUID))
+        Visit(Context, Idx, GUID);
+}
+
 extern "C" void LLVMRustFreeMeasurementReach(LLVMRustMeasurementReach *Reach) {
   delete Reach;
 }
