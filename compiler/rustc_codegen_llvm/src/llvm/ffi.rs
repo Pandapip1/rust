@@ -2516,11 +2516,20 @@ unsafe extern "C" {
         Context: *mut c_void,
         Visit: unsafe extern "C" fn(*mut c_void, size_t),
     ) -> &'a Value;
+    pub(crate) fn LLVMRustMeasurementPatternLoopCount(Loops: &MeasurementByteLoops) -> size_t;
+    pub(crate) fn LLVMRustMeasurementPatternLoopFunction<'a>(
+        Loops: &'a MeasurementByteLoops,
+        Pattern: size_t,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, size_t),
+    ) -> &'a Value;
     pub(crate) fn LLVMRustFreeMeasurementByteLoops(Loops: &'static mut MeasurementByteLoops);
     pub(crate) fn LLVMRustSetByteCosts(
         Function: &Value,
+        Loops: &MeasurementByteLoops,
         Accumulators: *const &Value,
         Costs: *const ByteCosts,
+        PatternCosts: *const u64,
         Count: size_t,
     );
     pub(crate) fn LLVMRustVisitInstructionCosts(

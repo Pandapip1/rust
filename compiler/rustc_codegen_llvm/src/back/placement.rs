@@ -81,43 +81,60 @@ impl ByteLoops {
     fn costs(
         &self,
         price: impl Fn(&[InstructionCosts]) -> Result<u64, String>,
-    ) -> Result<llvm::ByteCosts, String> {
+    ) -> Result<ProviderByteCosts, String> {
         use llvm::MeasurementByteLoop::*;
-        let per_byte = |kind| self.per_byte(kind, &price);
-        Ok(llvm::ByteCosts {
+        let per_byte = |kind| {
+            self.loop_cost(format_args!("{kind:?}"), &price, |context, visit| unsafe {
+                llvm::LLVMRustMeasurementByteLoopFunction(&*self.0, kind, context, visit)
+            })
+        };
+        let fixed = llvm::ByteCosts {
             copy: per_byte(Copy)?,
             move_forward: per_byte(MoveForward)?,
             move_backward: per_byte(MoveBackward)?,
             set: per_byte(Set)?,
             compare: per_byte(Compare)?,
-        })
+        };
+        let patterns = (0..unsafe { llvm::LLVMRustMeasurementPatternLoopCount(&*self.0) })
+            .map(|pattern| {
+                self.loop_cost(
+                    format_args!("memset.pattern {pattern}"),
+                    &price,
+                    |context, visit| unsafe {
+                        llvm::LLVMRustMeasurementPatternLoopFunction(
+                            &*self.0, pattern, context, visit,
+                        )
+                    },
+                )
+            })
+            .collect::<Result<_, String>>()?;
+        Ok(ProviderByteCosts { fixed, patterns })
     }
 
-    fn per_byte(
-        &self,
-        kind: llvm::MeasurementByteLoop,
+    fn loop_cost<'a>(
+        &'a self,
+        name: std::fmt::Arguments<'_>,
         price: impl Fn(&[InstructionCosts]) -> Result<u64, String>,
+        function: impl FnOnce(*mut c_void, unsafe extern "C" fn(*mut c_void, usize)) -> &'a llvm::Value,
     ) -> Result<u64, String> {
         unsafe extern "C" fn collect(raw: *mut c_void, block: usize) {
             unsafe { &mut *raw.cast::<Vec<usize>>() }.push(block);
         }
         let mut blocks = Vec::new();
-        let function = unsafe {
-            llvm::LLVMRustMeasurementByteLoopFunction(
-                &*self.0,
-                kind,
-                std::ptr::from_mut(&mut blocks).cast(),
-                collect,
-            )
-        };
+        let function = function(std::ptr::from_mut(&mut blocks).cast(), collect);
         let priced = super::measurement::function_costs(0, function)?;
         blocks.into_iter().try_fold(0_u64, |sum, block| {
             let cost = price(&priced.blocks[block])
-                .map_err(|error| format!("pricing the {kind:?} byte loop: {error}"))?;
+                .map_err(|error| format!("pricing the {name} loop: {error}"))?;
             sum.checked_add(cost)
-                .ok_or_else(|| format!("the {kind:?} byte loop costs more than u64::MAX per byte"))
+                .ok_or_else(|| format!("the {name} loop costs more than u64::MAX per unit"))
         })
     }
+}
+
+struct ProviderByteCosts {
+    fixed: llvm::ByteCosts,
+    patterns: Vec<u64>,
 }
 
 fn accumulators(cgcx: &CodegenContext) -> (Vec<*const libc::c_char>, Vec<usize>) {
@@ -164,9 +181,9 @@ pub(crate) fn place(
             byte_loops.costs(|instructions| run.cost(client, provider, instructions))
         })
         .collect::<Result<Vec<_>, String>>()?;
-    drop(byte_loops);
     let mut reached_accumulators = Vec::with_capacity(providers.len());
     let mut reached_byte_costs = Vec::with_capacity(providers.len());
+    let mut reached_pattern_costs = Vec::new();
     let mut accumulators = Vec::with_capacity(providers.len());
     let mut costs = Vec::with_capacity(providers.len());
     let mut reached = Vec::with_capacity(providers.len());
@@ -181,14 +198,15 @@ pub(crate) fn place(
             let symbol = String::from_utf8_lossy(&priced.symbol);
             let mut block = Some(unsafe { llvm::LLVMGetFirstBasicBlock(function) });
             for (index, instructions) in priced.blocks.iter().enumerate() {
-                let current =
-                    block.ok_or_else(|| format!("placing measurements in {symbol}: missing block {index}"))?;
+                let current = block.ok_or_else(|| {
+                    format!("placing measurements in {symbol}: missing block {index}")
+                })?;
                 accumulators.clear();
                 costs.clear();
                 for &(_, &(provider, ref client, accumulator)) in &reached {
-                    let cost = run.cost(client, provider, instructions).map_err(|error| {
-                        format!("pricing block {index} of {symbol}: {error}")
-                    })?;
+                    let cost = run
+                        .cost(client, provider, instructions)
+                        .map_err(|error| format!("pricing block {index} of {symbol}: {error}"))?;
                     accumulators.push(accumulator);
                     costs.push(cost);
                 }
@@ -204,15 +222,19 @@ pub(crate) fn place(
             }
             reached_accumulators.clear();
             reached_byte_costs.clear();
+            reached_pattern_costs.clear();
             for &(index, &(_, _, accumulator)) in &reached {
                 reached_accumulators.push(accumulator);
-                reached_byte_costs.push(byte_costs[index]);
+                reached_byte_costs.push(byte_costs[index].fixed);
+                reached_pattern_costs.extend_from_slice(&byte_costs[index].patterns);
             }
             unsafe {
                 llvm::LLVMRustSetByteCosts(
                     function,
+                    &*byte_loops.0,
                     reached_accumulators.as_ptr(),
                     reached_byte_costs.as_ptr(),
+                    reached_pattern_costs.as_ptr(),
                     reached_accumulators.len(),
                 )
             };

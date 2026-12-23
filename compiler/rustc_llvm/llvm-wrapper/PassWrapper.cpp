@@ -3,12 +3,14 @@
 #include "llvm-c/Core.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseSet.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/Lint.h"
 #include "llvm/Analysis/ModuleSummaryAnalysis.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
 #include "llvm/IR/InstIterator.h"
+#include "llvm/IR/IntrinsicInst.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #if LLVM_VERSION_GE(22, 0)
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
@@ -618,13 +620,31 @@ LLVMRustBuildMeasurementByteLoops(LLVMModuleRef M) {
       std::make_unique<Module>("measurement.bytes", Mod.getContext());
   Scratch->setDataLayout(Mod.getDataLayout());
   Scratch->setTargetTriple(Mod.getTargetTriple());
-  Expected<MeasurementByteLoops> Loops = buildMeasurementByteLoops(*Scratch);
+  SetVector<Type *> Patterns;
+  for (Function &F : Mod)
+    for (Instruction &I : instructions(F))
+      if (auto *Pattern = dyn_cast<MemSetPatternInst>(&I))
+        Patterns.insert(Pattern->getValue()->getType());
+  Expected<MeasurementByteLoops> Loops =
+      buildMeasurementByteLoops(*Scratch, Patterns.getArrayRef());
   if (!Loops) {
     LLVMRustSetLastError(toString(Loops.takeError()).c_str());
     return nullptr;
   }
   return new LLVMRustMeasurementByteLoops{std::move(Scratch),
                                           std::move(*Loops)};
+}
+
+static LLVMValueRef visitMeasurementLoop(const MeasurementByteLoop &Loop,
+                                         void *Context,
+                                         void (*Visit)(void *, size_t)) {
+  size_t Index = 0;
+  for (BasicBlock &BB : *Loop.F) {
+    if (is_contained(Loop.Blocks, &BB))
+      Visit(Context, Index);
+    ++Index;
+  }
+  return wrap(Loop.F);
 }
 
 extern "C" LLVMValueRef
@@ -647,13 +667,19 @@ LLVMRustMeasurementByteLoopFunction(const LLVMRustMeasurementByteLoops *Loops,
     }
     report_fatal_error("bad LLVMRustMeasurementByteLoop");
   }();
-  size_t Index = 0;
-  for (BasicBlock &BB : *Selected.F) {
-    if (is_contained(Selected.Blocks, &BB))
-      Visit(Context, Index);
-    ++Index;
-  }
-  return wrap(Selected.F);
+  return visitMeasurementLoop(Selected, Context, Visit);
+}
+
+extern "C" size_t LLVMRustMeasurementPatternLoopCount(
+    const LLVMRustMeasurementByteLoops *Loops) {
+  return Loops->Loops.SetPatterns.size();
+}
+
+extern "C" LLVMValueRef LLVMRustMeasurementPatternLoopFunction(
+    const LLVMRustMeasurementByteLoops *Loops, size_t Pattern, void *Context,
+    void (*Visit)(void *, size_t)) {
+  return visitMeasurementLoop(Loops->Loops.SetPatterns[Pattern].second,
+                              Context, Visit);
 }
 
 extern "C" void
@@ -662,9 +688,12 @@ LLVMRustFreeMeasurementByteLoops(LLVMRustMeasurementByteLoops *Loops) {
 }
 
 extern "C" void LLVMRustSetByteCosts(LLVMValueRef Fn,
+                                     const LLVMRustMeasurementByteLoops *Loops,
                                      const LLVMValueRef *Accumulators,
                                      const LLVMRustByteCosts *Costs,
+                                     const uint64_t *PatternCosts,
                                      size_t Count) {
+  const auto &Patterns = Loops->Loops.SetPatterns;
   Function &F = *cast<Function>(unwrap(Fn));
   LLVMContext &Ctx = F.getContext();
   Type *I64 = Type::getInt64Ty(Ctx);
@@ -676,6 +705,15 @@ extern "C" void LLVMRustSetByteCosts(LLVMValueRef Fn,
         CB ? getMeasurementByteCall(*CB, TLI) : std::nullopt;
     if (!Call)
       continue;
+    size_t Pattern = Patterns.size();
+    if (Call->Kind == MeasurementByteCall::SetPattern) {
+      Type *Unit = cast<MemSetPatternInst>(CB)->getValue()->getType();
+      Pattern = find_if(Patterns,
+                        [&](const auto &Entry) { return Entry.first == Unit; }) -
+                Patterns.begin();
+      if (Pattern == Patterns.size())
+        report_fatal_error("memset.pattern type without a measurement loop");
+    }
     SmallVector<Metadata *> Operands;
     auto Add = [&](uint64_t Cost) {
       Operands.push_back(
@@ -694,6 +732,9 @@ extern "C" void LLVMRustSetByteCosts(LLVMValueRef Fn,
         break;
       case MeasurementByteCall::Set:
         Add(Costs[Idx].Set);
+        break;
+      case MeasurementByteCall::SetPattern:
+        Add(PatternCosts[Idx * Patterns.size() + Pattern]);
         break;
       case MeasurementByteCall::Compare:
         Add(Costs[Idx].Compare);
