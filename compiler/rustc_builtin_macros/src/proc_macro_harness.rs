@@ -3,7 +3,7 @@ use std::{mem, slice};
 use rustc_ast::visit::{self, Visitor};
 use rustc_ast::{self as ast, NodeId, attr};
 use rustc_ast_pretty::pprust;
-use rustc_attr_ir::AttributeKind;
+use rustc_attr_ir::{AttributeKind, MeasurementProviderKind};
 use rustc_attr_parsing::AttributeParser;
 use rustc_errors::DiagCtxtHandle;
 use rustc_expand::base::{ExtCtxt, ResolverExpand};
@@ -38,7 +38,7 @@ enum ProcMacro {
 
 struct CollectProcMacros<'a> {
     macros: Vec<ProcMacro>,
-    providers: Vec<(ast::NodeId, Ident)>,
+    providers: Vec<Provider>,
     in_root: bool,
     dcx: DiagCtxtHandle<'a>,
     session: &'a Session,
@@ -48,6 +48,12 @@ struct CollectProcMacros<'a> {
     /// provider's target interface.
     has_target_interface: bool,
     is_test_crate: bool,
+}
+
+struct Provider {
+    id: ast::NodeId,
+    ident: Ident,
+    kind: MeasurementProviderKind,
 }
 
 pub fn inject(
@@ -91,8 +97,8 @@ pub fn inject(
         return;
     }
 
-    for &(provider, _) in &collect.providers {
-        cx.resolver.declare_measurement_provider(provider);
+    for provider in &collect.providers {
+        cx.resolver.declare_measurement_provider(provider.id);
     }
     if sess.is_measurement_interface_build() {
         return;
@@ -200,7 +206,11 @@ impl<'a> Visitor<'a> for CollectProcMacros<'a> {
                 if !generics.params.is_empty() {
                     self.dcx.span_err(item.span, "measurement providers must not be generic");
                 } else if self.is_proc_macro_crate && self.in_root && item.vis.kind.is_pub() {
-                    self.providers.push((item.id, ident));
+                    if let Some(rustc_attr_ir::Attribute::Parsed(AttributeKind::Measurement(kind))) =
+                        AttributeParser::parse_limited_sym(self.session, &item.attrs, &[sym::measurement])
+                    {
+                        self.providers.push(Provider { id: item.id, ident, kind });
+                    }
                 } else {
                     self.dcx.span_err(item.span, "measurement providers must be public structs at the root of a proc-macro crate");
                 }
@@ -309,7 +319,7 @@ impl<'a> Visitor<'a> for CollectProcMacros<'a> {
 fn mk_decls(
     cx: &mut ExtCtxt<'_>,
     macros: &[ProcMacro],
-    providers: &[(ast::NodeId, Ident)],
+    providers: &[Provider],
 ) -> Box<ast::Item> {
     let expn_id = cx.resolver.expansion_for_ast_pass(
         DUMMY_SP,
@@ -328,6 +338,7 @@ fn mk_decls(
     let expand1 = Ident::new(sym::expand1, span);
     let expand2 = Ident::new(sym::expand2, span);
     let measurement = Ident::new(sym::measurement, span);
+    let block_cost = Ident::new(sym::block_cost, span);
 
     // We add NodeIds to 'resolver.proc_macros' in the order
     // that we generate expressions. The position of each NodeId
@@ -380,12 +391,16 @@ fn mk_decls(
             }
         })
         .collect();
-    decls.extend(providers.iter().map(|&(_, provider)| {
+    decls.extend(providers.iter().map(|provider| {
+        let constructor = match provider.kind {
+            MeasurementProviderKind::Value => measurement,
+            MeasurementProviderKind::BlockCost => block_cost,
+        };
         let path = cx.path_all(
             span,
             false,
-            vec![proc_macro, bridge, client, client_ty, measurement],
-            vec![ast::GenericArg::Type(cx.ty_ident(provider.span, provider))],
+            vec![proc_macro, bridge, client, client_ty, constructor],
+            vec![ast::GenericArg::Type(cx.ty_ident(provider.ident.span, provider.ident))],
         );
         cx.expr_call(span, cx.expr_path(path), ThinVec::new())
     }));

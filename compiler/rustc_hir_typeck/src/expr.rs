@@ -17,6 +17,7 @@ use rustc_errors::{
     struct_span_code_err,
 };
 use rustc_hir as hir;
+use rustc_hir::attrs::MeasurementProviderKind;
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def::{CtorKind, DefKind, Res};
 use rustc_hir::def_id::DefId;
@@ -3812,13 +3813,22 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         if provider_ty.references_error() {
             return provider_ty;
         }
-        if !matches!(provider_ty.kind(), ty::Adt(adt, _) if find_attr!(tcx, adt.did(), Measurement)) {
-            let error = self.dcx().span_err(provider.span, "expected a measurement provider");
-            return Ty::new_error(tcx, error);
+        let kind = match provider_ty.kind() {
+            ty::Adt(adt, _) => find_attr!(tcx, adt.did(), Measurement(kind) => *kind),
+            _ => None,
+        };
+        match kind {
+            None => {
+                let error = self.dcx().span_err(provider.span, "expected a measurement provider");
+                Ty::new_error(tcx, error)
+            }
+            Some(MeasurementProviderKind::Value) => {
+                let measurement = tcx.require_lang_item(LangItem::Measurement, provider.span);
+                self.require_type_meets(provider_ty, provider.span, ObligationCauseCode::Misc, measurement);
+                provider_ty
+            }
+            Some(MeasurementProviderKind::BlockCost) => provider_ty,
         }
-        let measurement = tcx.require_lang_item(LangItem::Measurement, provider.span);
-        self.require_type_meets(provider_ty, provider.span, ObligationCauseCode::Misc, measurement);
-        provider_ty
     }
 
     fn check_expr_measured(
@@ -3841,6 +3851,15 @@ impl<'a, 'tcx> FnCtxt<'a, 'tcx> {
         }
         if provider_ty.references_error() {
             return provider_ty;
+        }
+        if let ty::Adt(adt, _) = provider_ty.kind()
+            && find_attr!(tcx, adt.did(), Measurement(MeasurementProviderKind::BlockCost))
+        {
+            let error = self.dcx().span_err(
+                provider.span,
+                format!("{provider_ty} is a `block_cost` provider; a measured value needs a `value` provider"),
+            );
+            return Ty::new_error(tcx, error);
         }
         let result = tcx.require_lang_item(LangItem::MeasurementResult, provider.span);
         self.normalize(

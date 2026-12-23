@@ -1,3 +1,4 @@
+use rustc_attr_ir::MeasurementProviderKind;
 use rustc_feature::AttributeStability;
 use rustc_session::lint::builtin::AMBIGUOUS_DERIVE_HELPERS;
 
@@ -7,11 +8,24 @@ const PROC_MACRO_ALLOWED_TARGETS: AllowedTargets<'_> =
     AllowedTargets::AllowList(&[Allow(Target::Fn), Warn(Target::Crate), Warn(Target::MacroCall)]);
 
 pub(crate) struct MeasurementParser;
-impl NoArgsAttributeParser for MeasurementParser {
+impl SingleAttributeParser for MeasurementParser {
     const PATH: &[Symbol] = &[sym::measurement];
     const ALLOWED_TARGETS: AllowedTargets<'_> = AllowedTargets::AllowList(&[Allow(Target::Struct)]);
+    const TEMPLATE: AttributeTemplate = template!(List: &["value", "block_cost"]);
     const STABILITY: AttributeStability = AttributeStability::Stable;
-    const CREATE: fn(Span) -> AttributeKind = |_| AttributeKind::Measurement;
+
+    fn convert(cx: &mut AcceptContext<'_, '_>, args: &ArgParser) -> Option<AttributeKind> {
+        let single = cx.expect_single_element_list(args, cx.attr_span)?;
+        let kind = match single.meta_item_no_args().and_then(|i| i.path().word().map(|i| i.name)) {
+            Some(sym::value) => MeasurementProviderKind::Value,
+            Some(sym::block_cost) => MeasurementProviderKind::BlockCost,
+            _ => {
+                cx.adcx().expected_specific_argument(single.span(), &[sym::value, sym::block_cost]);
+                return None;
+            }
+        };
+        Some(AttributeKind::Measurement(kind))
+    }
 }
 
 pub(crate) struct ProcMacroParser;

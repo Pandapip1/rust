@@ -11,16 +11,14 @@ extern crate proc_macro;
 
 use std::cell::Cell;
 
-use proc_macro::measurement::{IrRegion, Measurement, Value};
+use proc_macro::measurement::{BlockCost, IrBlock};
 
-#[measurement]
+#[measurement(block_cost)]
 pub struct Cost;
 
-impl Measurement for Cost {
-    type Result = u64;
-
-    fn measure(_region: IrRegion) -> Value {
-        Value::Scalar(0)
+impl BlockCost for Cost {
+    fn block_cost(_block: IrBlock) -> u64 {
+        0
     }
 }
 

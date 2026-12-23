@@ -11,7 +11,7 @@ extern crate proc_macro;
 
 use proc_macro::measurement::{IrRegion, Measurement, Value};
 
-#[measurement]
+#[measurement(value)]
 pub struct Cost;
 
 impl Measurement for Cost {

@@ -271,6 +271,13 @@ pub enum UsedBy {
     Linker,
 }
 
+#[derive(Encodable, Decodable, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(StableHash, PrintAttribute)]
+pub enum MeasurementProviderKind {
+    Value,
+    BlockCost,
+}
+
 #[derive(Encodable, Decodable, Clone, Debug, PartialEq, Eq, Hash)]
 #[derive(StableHash, PrintAttribute)]
 pub enum MacroUseArgs {
@@ -1168,7 +1175,7 @@ pub enum AttributeKind {
     /// Represents [`#[may_dangle]`](https://std-dev-guide.rust-lang.org/tricky/may-dangle.html).
     MayDangle(Span),
 
-    Measurement,
+    Measurement(MeasurementProviderKind),
 
     /// Represents `#[move_size_limit]`
     MoveSizeLimit {

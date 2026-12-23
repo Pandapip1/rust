@@ -1,6 +1,7 @@
 use std::collections::hash_map::Entry;
 
 use rustc_data_structures::fx::FxHashMap;
+use rustc_hir::attrs::MeasurementProviderKind;
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def_id::{DefId, LocalDefId};
 use rustc_hir::find_attr;
@@ -12,8 +13,8 @@ pub fn check_measurement_statics(tcx: TyCtxt<'_>) {
     let mut declared: FxHashMap<(DefId, MeasurementStaticKind), Span> = FxHashMap::default();
     for (&def_id, &measurement) in &tcx.resolutions(()).measurement_statics {
         let MeasurementStatic { provider, kind, span } = measurement;
-        if !find_attr!(tcx, provider, Measurement) {
-            tcx.dcx().span_err(span, "expected a measurement provider");
+        if !find_attr!(tcx, provider, Measurement(MeasurementProviderKind::BlockCost)) {
+            tcx.dcx().span_err(span, "expected a `block_cost` measurement provider");
             continue;
         }
         match declared.entry((provider, kind)) {

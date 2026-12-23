@@ -12,7 +12,7 @@ fn instructions(region: &IrRegion) -> u128 {
     count
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct Size;
 
 impl Measurement for Size {
@@ -23,7 +23,7 @@ impl Measurement for Size {
     }
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct Blocks;
 
 impl Measurement for Blocks {
@@ -94,7 +94,7 @@ fn inspect(region: IrRegion) -> Value {
     ])
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct Optimized;
 
 impl Measurement for Optimized {
@@ -105,7 +105,7 @@ impl Measurement for Optimized {
     }
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct Scaled<T, const N: usize>(std::marker::PhantomData<T>);
 
 impl<T, const N: usize> Measurement for Scaled<T, N> {
@@ -116,7 +116,7 @@ impl<T, const N: usize> Measurement for Scaled<T, N> {
     }
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct InstructionCount(usize);
 
 impl Measurement for InstructionCount {
@@ -152,7 +152,7 @@ impl Drop for InstructionCount {
     }
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct BadVariant;
 
 impl Measurement for BadVariant {
@@ -163,7 +163,7 @@ impl Measurement for BadVariant {
     }
 }
 
-#[measurement]
+#[measurement(value)]
 pub struct BadBool;
 
 impl Measurement for BadBool {

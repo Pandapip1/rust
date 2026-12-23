@@ -537,6 +537,7 @@ symbols! {
         bitxor_assign,
         black_box,
         block,
+        block_cost,
         blocking,
         bool,
         borrowck_graphviz_format,
