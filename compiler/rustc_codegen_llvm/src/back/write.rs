@@ -1032,7 +1032,7 @@ pub(crate) fn codegen(
         );
 
         if !cgcx.use_linker_plugin_lto || matches!(config.emit_obj, EmitObj::ObjectCode(_)) {
-            observer.optimized(tm.raw(), llmod).unwrap_or_else(|error| dcx.fatal(error));
+            observer.optimized(llmod).unwrap_or_else(|error| dcx.fatal(error));
         }
 
         if cgcx.msvc_imps_needed {

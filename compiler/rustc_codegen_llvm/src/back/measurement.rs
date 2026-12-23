@@ -4,7 +4,7 @@ use std::num::NonZeroU64;
 
 use crate::llvm;
 
-use rustc_codegen_ssa::measurement::{FunctionCosts, FunctionSubtarget, InstructionCosts, IrObservations, Observed, Snapshot};
+use rustc_codegen_ssa::measurement::{FunctionCosts, InstructionCosts, IrObservations, Observed, Snapshot};
 
 pub(crate) struct Observer<'a> {
     plan: &'a rustc_codegen_ssa::measurement::CapturePlan,
@@ -22,14 +22,14 @@ impl<'a> Observer<'a> {
         }
     }
 
-    pub(crate) fn optimized(&mut self, target: &llvm::TargetMachine, module: &llvm::Module) -> Result<(), String> {
+    pub(crate) fn optimized(&mut self, module: &llvm::Module) -> Result<(), String> {
         if self.plan.optimized.is_empty() {
             return Ok(());
         }
         self.artifacts.optimized = Observed::Complete(None);
         let origins = matching_origins(module, &self.plan.optimized)?;
         if !origins.is_empty() {
-            self.artifacts.optimized = Observed::Complete(Some(capture(target, module, origins)?));
+            self.artifacts.optimized = Observed::Complete(Some(capture(module, origins)?));
         }
         Ok(())
     }
@@ -70,7 +70,6 @@ fn matching_origins(
 }
 
 fn capture(
-    target: &llvm::TargetMachine,
     module: &llvm::Module,
     origins: BTreeSet<(u128, u128)>,
 ) -> Result<Snapshot, String> {
@@ -82,9 +81,9 @@ fn capture(
     let mut next = unsafe { llvm::LLVMGetFirstFunction(module) };
     while let Some(function) = next {
         if unsafe { llvm::LLVMCountBasicBlocks(function) } != 0 {
-            let costs = function_costs(target, module_index, function)?;
+            let costs = function_costs(module_index, function)?;
             if tracing::enabled!(target: "rustc_codegen_llvm::measurement_live_tti", tracing::Level::INFO) {
-                verify_live_costs(target, module, function, &costs)?;
+                verify_live_costs(module, function, &costs)?;
             }
             functions.push(costs);
         }
@@ -95,7 +94,6 @@ fn capture(
 }
 
 fn function_costs(
-    target: &llvm::TargetMachine,
     module_index: usize,
     function: &llvm::Value,
 ) -> Result<FunctionCosts, String> {
@@ -130,7 +128,7 @@ fn function_costs(
         error: None,
     };
     unsafe {
-        llvm::LLVMRustVisitInstructionCosts(target, function, (&raw mut capture).cast(), record);
+        llvm::LLVMRustVisitInstructionCosts(function, (&raw mut capture).cast(), record);
     }
     if let Some(cause) = capture.error {
         return Err(format!(
@@ -138,24 +136,7 @@ fn function_costs(
             String::from_utf8_lossy(&symbol),
         ));
     }
-    let mut subtarget: Option<FunctionSubtarget> = None;
-    unsafe extern "C" fn record_subtarget(context: *mut c_void, fields: &[llvm::TargetBytes; 5]) {
-        let [triple, cpu, tune_cpu, features, feature_bits] = fields.each_ref().map(|field| {
-            if field.size == 0 {
-                Vec::new()
-            } else {
-                unsafe { std::slice::from_raw_parts(field.data, field.size) }.to_vec()
-            }
-        });
-        unsafe {
-            *context.cast::<Option<FunctionSubtarget>>() =
-                Some(FunctionSubtarget { triple, cpu, tune_cpu, features, feature_bits });
-        }
-    }
-    unsafe {
-        llvm::LLVMRustVisitFunctionSubtarget(target, function, (&raw mut subtarget).cast(), record_subtarget);
-    }
-    Ok(FunctionCosts { module_index, symbol, subtarget, blocks: capture.blocks })
+    Ok(FunctionCosts { module_index, symbol, blocks: capture.blocks })
 }
 
 fn module_identifier(module: &llvm::Module) -> &[u8] {
@@ -172,8 +153,7 @@ fn hex_bytes(bytes: &[u8]) -> impl std::fmt::Display + '_ {
 }
 
 fn verify_live_costs(
-    target: &llvm::TargetMachine, module: &llvm::Module, function: &llvm::Value,
-    captured: &FunctionCosts,
+    module: &llvm::Module, function: &llvm::Value, captured: &FunctionCosts,
 ) -> Result<(), String> {
     let unit_bytes = module_identifier(module);
     let unit = String::from_utf8_lossy(unit_bytes);
@@ -194,7 +174,7 @@ fn verify_live_costs(
             for (slot, kind) in kinds.into_iter().enumerate() {
                 let mut cost = llvm::InstructionCost { numerator: 0, available: false };
                 let mut scale = 0;
-                unsafe { llvm::LLVMRustLiveInstructionCost(target, instruction, kind, &mut cost, &mut scale) };
+                unsafe { llvm::LLVMRustLiveInstructionCost(instruction, kind, &mut cost, &mut scale) };
                 let actual = cost.available.then_some(cost.numerator);
                 if actual != expected.numerators[slot] || u64::try_from(scale) != Ok(expected.denominator.get()) {
                     return Err(format!(

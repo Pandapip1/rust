@@ -21,7 +21,6 @@
 #include "llvm/IRPrinter/IRPrintingPasses.h"
 #include "llvm/LTO/LTO.h"
 #include "llvm/MC/MCInstrInfo.h"
-#include "llvm/CodeGen/TargetSubtargetInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Object/ObjectFile.h"
@@ -515,33 +514,6 @@ extern "C" void LLVMRustModuleBitcode(LLVMModuleRef ModuleValue, RustStringRef B
   WriteBitcodeToFile(*unwrap(ModuleValue), OS);
 }
 
-struct LLVMRustTargetBytes {
-  const uint8_t *Data;
-  size_t Size;
-};
-
-extern "C" void LLVMRustVisitFunctionSubtarget(
-    LLVMTargetMachineRef Target, LLVMValueRef FunctionValue, void *Context,
-    void (*Record)(void *, const LLVMRustTargetBytes *)) {
-  const auto *STI = unwrap(Target)->getSubtargetImpl(*cast<Function>(unwrap(FunctionValue)));
-  if (!STI)
-    return;
-  const auto &Bits = STI->getFeatureBits();
-  SmallVector<uint8_t> Packed((Bits.size() + 7) / 8, 0);
-  for (unsigned I = 0; I < Bits.size(); ++I)
-    if (Bits[I])
-      Packed[I / 8] |= uint8_t(1) << (I % 8);
-  auto Bytes = [](StringRef S) -> LLVMRustTargetBytes {
-    return {reinterpret_cast<const uint8_t *>(S.data()), S.size()};
-  };
-  const auto &Triple = STI->getTargetTriple().str();
-  LLVMRustTargetBytes Fields[] = {
-      Bytes(Triple), Bytes(STI->getCPU()),
-      Bytes(STI->getTuneCPU()), Bytes(STI->getFeatureString()),
-      {Packed.data(), Packed.size()}};
-  Record(Context, Fields);
-}
-
 struct LLVMRustInstructionCost {
   int64_t Numerator;
   bool Available;
@@ -555,10 +527,10 @@ enum class LLVMRustLiveCostKind : uint32_t {
 };
 
 extern "C" void LLVMRustLiveInstructionCost(
-    LLVMTargetMachineRef Target, LLVMValueRef InstructionValue,
-    LLVMRustLiveCostKind Kind, LLVMRustInstructionCost *Result, int64_t *Scale) {
+    LLVMValueRef InstructionValue, LLVMRustLiveCostKind Kind,
+    LLVMRustInstructionCost *Result, int64_t *Scale) {
   const auto &I = *cast<Instruction>(unwrap(InstructionValue));
-  auto TTI = unwrap(Target)->getTargetTransformInfo(*I.getFunction());
+  TargetTransformInfo TTI(I.getDataLayout());
   TargetTransformInfo::TargetCostKind K;
   switch (Kind) {
   case LLVMRustLiveCostKind::Latency:
@@ -580,10 +552,10 @@ extern "C" void LLVMRustLiveInstructionCost(
 }
 
 extern "C" void LLVMRustVisitInstructionCosts(
-    LLVMTargetMachineRef Target, LLVMValueRef FunctionValue, void *Context,
+    LLVMValueRef FunctionValue, void *Context,
     LLVMRustRecordInstructionCosts Record) {
   auto &F = *cast<Function>(unwrap(FunctionValue));
-  auto TTI = unwrap(Target)->getTargetTransformInfo(F);
+  TargetTransformInfo TTI(F.getDataLayout());
   constexpr TargetTransformInfo::TargetCostKind Kinds[] = {
       TargetTransformInfo::TCK_RecipThroughput, TargetTransformInfo::TCK_Latency,
       TargetTransformInfo::TCK_CodeSize, TargetTransformInfo::TCK_SizeAndLatency};

@@ -128,7 +128,7 @@ impl<'a> IrBlock<'a> {
 }
 
 impl IrInstruction<'_> {
-    #[doc = "Reads the exact cost observed for this instruction, if the target supplied one."]
+    #[doc = "Reads the exact cost of this instruction, if the cost model supplies one."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
     pub fn cost(&self, kind: CostKind) -> Option<Cost> {
         crate::bridge::client::Methods::ir_cost(self.handle, kind).map(|(numerator, denominator)| {
@@ -137,7 +137,7 @@ impl IrInstruction<'_> {
     }
 }
 
-#[doc = "The target transform analysis cost requested for an LLVM IR instruction."]
+#[doc = "The cost kind requested from the target-independent LLVM cost model (TTI from the module data layout alone)."]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
 pub enum CostKind {
@@ -150,19 +150,19 @@ pub enum CostKind {
     #[doc = "Instruction code size."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
     CodeSize,
-    #[doc = "The target model's combined size and latency cost."]
+    #[doc = "The cost model's combined size and latency cost."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
     SizeAndLatency,
 }
 
-#[doc = "An available cost in native target-model units."]
+#[doc = "An available cost in units of the target-independent LLVM cost model."]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
 pub struct Cost {
-    #[doc = "The signed scaled cost returned by the target model."]
+    #[doc = "The signed scaled cost returned by the cost model."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
     pub numerator: i64,
-    #[doc = "The positive native scale of the target cost model."]
+    #[doc = "The positive scale of the cost model."]
     #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
     pub denominator: std::num::NonZero<u64>,
 }

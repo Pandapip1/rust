@@ -28,17 +28,7 @@ pub struct Snapshot {
 pub struct FunctionCosts {
     pub module_index: usize,
     pub symbol: Vec<u8>,
-    pub subtarget: Option<FunctionSubtarget>,
     pub blocks: Vec<Vec<InstructionCosts>>,
-}
-
-#[derive(Debug, Encodable, Decodable)]
-pub struct FunctionSubtarget {
-    pub triple: Vec<u8>,
-    pub cpu: Vec<u8>,
-    pub tune_cpu: Vec<u8>,
-    pub features: Vec<u8>,
-    pub feature_bits: Vec<u8>,
 }
 
 #[derive(Debug, Encodable, Decodable)]

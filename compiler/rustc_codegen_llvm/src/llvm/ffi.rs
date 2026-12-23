@@ -735,12 +735,6 @@ unsafe extern "C" {
 }
 
 #[repr(C)]
-pub(crate) struct TargetBytes {
-    pub data: *const u8,
-    pub size: usize,
-}
-
-#[repr(C)]
 pub(crate) struct InstructionCost {
     pub numerator: i64,
     pub available: bool,
@@ -2440,15 +2434,8 @@ unsafe extern "C" {
     pub(crate) fn LLVMGetNextBasicBlock(block: &BasicBlock) -> Option<&BasicBlock>;
     pub(crate) fn LLVMGetFirstInstruction(block: &BasicBlock) -> Option<&Value>;
     pub(crate) fn LLVMGetNextInstruction(instruction: &Value) -> Option<&Value>;
-    pub(crate) fn LLVMRustVisitFunctionSubtarget(
-        target: &TargetMachine,
-        function: &Value,
-        context: *mut c_void,
-        record: unsafe extern "C" fn(*mut c_void, &[TargetBytes; 5]),
-    );
     pub(crate) fn LLVMRustLiveInstructionCost(
-        target: &TargetMachine, instruction: &Value, kind: LiveCostKind,
-        out: &mut InstructionCost, scale: &mut i64,
+        instruction: &Value, kind: LiveCostKind, out: &mut InstructionCost, scale: &mut i64,
     );
     pub(crate) fn LLVMRustVisitMeasurementOrigins(
         module: &Module,
@@ -2457,7 +2444,6 @@ unsafe extern "C" {
     ) -> LLVMRustResult;
     pub(crate) fn LLVMRustModuleBitcode(module: &Module, buffer: &RustString);
     pub(crate) fn LLVMRustVisitInstructionCosts(
-        target: &TargetMachine,
         function: &Value,
         context: *mut c_void,
         record: RecordInstructionCosts,
