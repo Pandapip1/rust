@@ -566,6 +566,30 @@ unsafe extern "C" {
     pub(crate) type ThinLTOData;
     // LLVMRustMeasurementReach
     pub(crate) type MeasurementReach;
+    // LLVMRustMeasurementByteLoops
+    pub(crate) type MeasurementByteLoops;
+}
+
+/// LLVMRustMeasurementByteLoop
+#[derive(Copy, Clone, Debug)]
+#[repr(C)]
+pub(crate) enum MeasurementByteLoop {
+    Copy,
+    MoveForward,
+    MoveBackward,
+    Set,
+    Compare,
+}
+
+/// LLVMRustByteCosts
+#[derive(Copy, Clone)]
+#[repr(C)]
+pub(crate) struct ByteCosts {
+    pub copy: u64,
+    pub move_forward: u64,
+    pub move_backward: u64,
+    pub set: u64,
+    pub compare: u64,
 }
 
 /// LLVMRustThinLTOModule
@@ -2483,6 +2507,22 @@ unsafe extern "C" {
         Visit: unsafe extern "C" fn(*mut c_void, size_t, u64),
     );
     pub(crate) fn LLVMRustFreeMeasurementReach(Reach: &'static mut MeasurementReach);
+    pub(crate) fn LLVMRustBuildMeasurementByteLoops(
+        M: &Module,
+    ) -> Option<&'static mut MeasurementByteLoops>;
+    pub(crate) fn LLVMRustMeasurementByteLoopFunction<'a>(
+        Loops: &'a MeasurementByteLoops,
+        Loop: MeasurementByteLoop,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, size_t),
+    ) -> &'a Value;
+    pub(crate) fn LLVMRustFreeMeasurementByteLoops(Loops: &'static mut MeasurementByteLoops);
+    pub(crate) fn LLVMRustSetByteCosts(
+        Function: &Value,
+        Accumulators: *const &Value,
+        Costs: *const ByteCosts,
+        Count: size_t,
+    );
     pub(crate) fn LLVMRustVisitInstructionCosts(
         function: &Value,
         context: *mut c_void,

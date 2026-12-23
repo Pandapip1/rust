@@ -8,6 +8,7 @@
 #include "llvm/Analysis/ModuleSummaryAnalysis.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/Analysis/TargetTransformInfo.h"
 #if LLVM_VERSION_GE(22, 0)
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
@@ -587,6 +588,120 @@ extern "C" void LLVMRustSetBlockCosts(LLVMBasicBlockRef Block,
   }
   BB.getTerminator()->setMetadata("measurement.block_cost",
                                   MDNode::get(Ctx, Operands));
+}
+
+struct LLVMRustMeasurementByteLoops {
+  std::unique_ptr<Module> Scratch;
+  MeasurementByteLoops Loops;
+};
+
+enum class LLVMRustMeasurementByteLoop {
+  Copy,
+  MoveForward,
+  MoveBackward,
+  Set,
+  Compare,
+};
+
+struct LLVMRustByteCosts {
+  uint64_t Copy;
+  uint64_t MoveForward;
+  uint64_t MoveBackward;
+  uint64_t Set;
+  uint64_t Compare;
+};
+
+extern "C" LLVMRustMeasurementByteLoops *
+LLVMRustBuildMeasurementByteLoops(LLVMModuleRef M) {
+  Module &Mod = *unwrap(M);
+  auto Scratch =
+      std::make_unique<Module>("measurement.bytes", Mod.getContext());
+  Scratch->setDataLayout(Mod.getDataLayout());
+  Scratch->setTargetTriple(Mod.getTargetTriple());
+  Expected<MeasurementByteLoops> Loops = buildMeasurementByteLoops(*Scratch);
+  if (!Loops) {
+    LLVMRustSetLastError(toString(Loops.takeError()).c_str());
+    return nullptr;
+  }
+  return new LLVMRustMeasurementByteLoops{std::move(Scratch),
+                                          std::move(*Loops)};
+}
+
+extern "C" LLVMValueRef
+LLVMRustMeasurementByteLoopFunction(const LLVMRustMeasurementByteLoops *Loops,
+                                    LLVMRustMeasurementByteLoop Kind,
+                                    void *Context,
+                                    void (*Visit)(void *, size_t)) {
+  const MeasurementByteLoop &Selected = [&]() -> const MeasurementByteLoop & {
+    switch (Kind) {
+    case LLVMRustMeasurementByteLoop::Copy:
+      return Loops->Loops.Copy;
+    case LLVMRustMeasurementByteLoop::MoveForward:
+      return Loops->Loops.MoveForward;
+    case LLVMRustMeasurementByteLoop::MoveBackward:
+      return Loops->Loops.MoveBackward;
+    case LLVMRustMeasurementByteLoop::Set:
+      return Loops->Loops.Set;
+    case LLVMRustMeasurementByteLoop::Compare:
+      return Loops->Loops.Compare;
+    }
+    report_fatal_error("bad LLVMRustMeasurementByteLoop");
+  }();
+  size_t Index = 0;
+  for (BasicBlock &BB : *Selected.F) {
+    if (is_contained(Selected.Blocks, &BB))
+      Visit(Context, Index);
+    ++Index;
+  }
+  return wrap(Selected.F);
+}
+
+extern "C" void
+LLVMRustFreeMeasurementByteLoops(LLVMRustMeasurementByteLoops *Loops) {
+  delete Loops;
+}
+
+extern "C" void LLVMRustSetByteCosts(LLVMValueRef Fn,
+                                     const LLVMValueRef *Accumulators,
+                                     const LLVMRustByteCosts *Costs,
+                                     size_t Count) {
+  Function &F = *cast<Function>(unwrap(Fn));
+  LLVMContext &Ctx = F.getContext();
+  Type *I64 = Type::getInt64Ty(Ctx);
+  TargetLibraryInfoImpl TLII(F.getParent()->getTargetTriple());
+  TargetLibraryInfo TLI(TLII, &F);
+  for (Instruction &I : instructions(F)) {
+    auto *CB = dyn_cast<CallBase>(&I);
+    std::optional<MeasurementByteCall> Call =
+        CB ? getMeasurementByteCall(*CB, TLI) : std::nullopt;
+    if (!Call)
+      continue;
+    SmallVector<Metadata *> Operands;
+    auto Add = [&](uint64_t Cost) {
+      Operands.push_back(
+          ConstantAsMetadata::get(ConstantInt::get(I64, Cost)));
+    };
+    for (size_t Idx = 0; Idx != Count; ++Idx) {
+      Operands.push_back(
+          ConstantAsMetadata::get(cast<Constant>(unwrap(Accumulators[Idx]))));
+      switch (Call->Kind) {
+      case MeasurementByteCall::Copy:
+        Add(Costs[Idx].Copy);
+        break;
+      case MeasurementByteCall::Move:
+        Add(Costs[Idx].MoveForward);
+        Add(Costs[Idx].MoveBackward);
+        break;
+      case MeasurementByteCall::Set:
+        Add(Costs[Idx].Set);
+        break;
+      case MeasurementByteCall::Compare:
+        Add(Costs[Idx].Compare);
+        break;
+      }
+    }
+    I.setMetadata("measurement.byte_cost", MDNode::get(Ctx, Operands));
+  }
 }
 
 extern "C" void LLVMRustPlaceMeasurements(LLVMModuleRef M) {

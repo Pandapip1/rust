@@ -3,6 +3,7 @@ use std::ffi::c_void;
 
 use rustc_codegen_ssa::back::write::CodegenContext;
 use rustc_codegen_ssa::block_cost::BlockCostRun;
+use rustc_codegen_ssa::measurement::InstructionCosts;
 
 use crate::context::to_llvm_tls_model;
 use crate::llvm;
@@ -59,6 +60,66 @@ impl MeasurementReach {
     }
 }
 
+struct ByteLoops(&'static mut llvm::MeasurementByteLoops);
+
+impl Drop for ByteLoops {
+    fn drop(&mut self) {
+        unsafe { llvm::LLVMRustFreeMeasurementByteLoops(&mut *(self.0 as *mut _)) }
+    }
+}
+
+impl ByteLoops {
+    fn new(llmod: &llvm::Module) -> Result<Self, String> {
+        unsafe { llvm::LLVMRustBuildMeasurementByteLoops(llmod) }.map(Self).ok_or_else(|| {
+            format!(
+                "building the measurement byte loops: {}",
+                llvm::last_error().unwrap_or_default()
+            )
+        })
+    }
+
+    fn costs(
+        &self,
+        price: impl Fn(&[InstructionCosts]) -> Result<u64, String>,
+    ) -> Result<llvm::ByteCosts, String> {
+        use llvm::MeasurementByteLoop::*;
+        let per_byte = |kind| self.per_byte(kind, &price);
+        Ok(llvm::ByteCosts {
+            copy: per_byte(Copy)?,
+            move_forward: per_byte(MoveForward)?,
+            move_backward: per_byte(MoveBackward)?,
+            set: per_byte(Set)?,
+            compare: per_byte(Compare)?,
+        })
+    }
+
+    fn per_byte(
+        &self,
+        kind: llvm::MeasurementByteLoop,
+        price: impl Fn(&[InstructionCosts]) -> Result<u64, String>,
+    ) -> Result<u64, String> {
+        unsafe extern "C" fn collect(raw: *mut c_void, block: usize) {
+            unsafe { &mut *raw.cast::<Vec<usize>>() }.push(block);
+        }
+        let mut blocks = Vec::new();
+        let function = unsafe {
+            llvm::LLVMRustMeasurementByteLoopFunction(
+                &*self.0,
+                kind,
+                std::ptr::from_mut(&mut blocks).cast(),
+                collect,
+            )
+        };
+        let priced = super::measurement::function_costs(0, function)?;
+        blocks.into_iter().try_fold(0_u64, |sum, block| {
+            let cost = price(&priced.blocks[block])
+                .map_err(|error| format!("pricing the {kind:?} byte loop: {error}"))?;
+            sum.checked_add(cost)
+                .ok_or_else(|| format!("the {kind:?} byte loop costs more than u64::MAX per byte"))
+        })
+    }
+}
+
 fn accumulators(cgcx: &CodegenContext) -> (Vec<*const libc::c_char>, Vec<usize>) {
     cgcx.measurement_placement
         .providers
@@ -96,6 +157,16 @@ pub(crate) fn place(
             Ok((provider.provider.as_str(), client, accumulator))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let byte_loops = ByteLoops::new(llmod)?;
+    let byte_costs = providers
+        .iter()
+        .map(|&(provider, ref client, _)| {
+            byte_loops.costs(|instructions| run.cost(client, provider, instructions))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    drop(byte_loops);
+    let mut reached_accumulators = Vec::with_capacity(providers.len());
+    let mut reached_byte_costs = Vec::with_capacity(providers.len());
     let mut accumulators = Vec::with_capacity(providers.len());
     let mut costs = Vec::with_capacity(providers.len());
     let mut reached = Vec::with_capacity(providers.len());
@@ -131,6 +202,20 @@ pub(crate) fn place(
                 };
                 block = unsafe { llvm::LLVMGetNextBasicBlock(current) };
             }
+            reached_accumulators.clear();
+            reached_byte_costs.clear();
+            for &(index, &(_, _, accumulator)) in &reached {
+                reached_accumulators.push(accumulator);
+                reached_byte_costs.push(byte_costs[index]);
+            }
+            unsafe {
+                llvm::LLVMRustSetByteCosts(
+                    function,
+                    reached_accumulators.as_ptr(),
+                    reached_byte_costs.as_ptr(),
+                    reached_accumulators.len(),
+                )
+            };
         }
         next = unsafe { llvm::LLVMGetNextFunction(function) };
     }
