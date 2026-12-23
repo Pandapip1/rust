@@ -44,6 +44,9 @@ struct CollectProcMacros<'a> {
     session: &'a Session,
     source_map: &'a SourceMap,
     is_proc_macro_crate: bool,
+    /// A proc-macro crate that declares a measurement provider: its public root items form the
+    /// provider's target interface.
+    has_target_interface: bool,
     is_test_crate: bool,
 }
 
@@ -68,6 +71,10 @@ pub fn inject(
         session: sess,
         source_map: sess.source_map(),
         is_proc_macro_crate,
+        has_target_interface: krate.items.iter().any(|item| {
+            matches!(item.kind, ast::ItemKind::Struct(..))
+                && attr::contains_name(&item.attrs, sym::measurement)
+        }),
         is_test_crate,
     };
 
@@ -96,7 +103,11 @@ pub fn inject(
 
 impl<'a> CollectProcMacros<'a> {
     fn check_not_pub_in_root(&self, vis: &ast::Visibility, sp: Span) {
-        if self.is_proc_macro_crate && self.in_root && vis.kind.is_pub() {
+        if self.is_proc_macro_crate
+            && !self.has_target_interface
+            && self.in_root
+            && vis.kind.is_pub()
+        {
             self.dcx.emit_err(diagnostics::ProcMacro { span: sp });
         }
     }
