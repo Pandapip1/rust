@@ -27,13 +27,9 @@ pub struct Inputs<'a, 'tcx> {
 }
 
 impl<'a, 'tcx> Inputs<'a, 'tcx> {
-    fn new(tcx: TyCtxt<'tcx>, span: Span, provider: String, snapshots: Vec<&'a Snapshot>, root: Handle) -> Self {
-        let handles = RefCell::new(FxIndexSet::from_iter([root]));
-        Self { tcx, span, provider, snapshots, handles, failure: Cell::new(None) }
-    }
-
     pub fn region(tcx: TyCtxt<'tcx>, span: Span, provider: String, snapshots: Vec<&'a Snapshot>) -> Self {
-        Self::new(tcx, span, provider, snapshots, Handle::Region)
+        let handles = RefCell::new(FxIndexSet::from_iter([Handle::Region]));
+        Self { tcx, span, provider, snapshots, handles, failure: Cell::new(None) }
     }
 
     pub fn root(&self) -> u32 { 0 }

@@ -45,6 +45,7 @@ use rustc_span::{Span, Symbol};
 pub mod assert_module_sources;
 pub mod back;
 pub mod base;
+pub mod block_cost;
 pub mod codegen_attrs;
 pub mod common;
 pub mod debuginfo;

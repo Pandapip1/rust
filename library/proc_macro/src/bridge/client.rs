@@ -336,6 +336,14 @@ impl Client {
         }
     }
 
+    pub const fn block_cost<P: crate::measurement::BlockCost>() -> Self {
+        Client {
+            run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {
+                run_client(bridge, |block| measure(|| crate::measurement::invoke_block_cost::<P>(block)))
+            }),
+        }
+    }
+
     pub const fn expand1(f: impl Fn(crate::TokenStream) -> crate::TokenStream + Copy) -> Self {
         Client {
             run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {

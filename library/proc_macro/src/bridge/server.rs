@@ -351,6 +351,16 @@ impl client::Client {
         run_measurement(strategy, measurements, region, self.run, force_show_panics)
     }
 
+    pub fn measure_block(
+        &self,
+        strategy: &impl ExecutionStrategy,
+        measurements: &dyn MeasurementServer,
+        block: u32,
+        force_show_panics: bool,
+    ) -> Result<Result<u64, ()>, PanicMessage> {
+        run_measurement(strategy, measurements, block, self.run, force_show_panics)
+    }
+
     pub fn run1<S>(
         &self,
         strategy: &impl ExecutionStrategy,

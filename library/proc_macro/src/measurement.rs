@@ -12,6 +12,14 @@ pub trait Measurement {
     fn measure(region: IrRegion<'_>) -> Value;
 }
 
+#[doc = "A provider that prices each block of the optimized post-LTO LLVM IR for the compiler-placed accumulator adds."]
+#[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
+pub trait BlockCost {
+    #[doc = "The cost the accumulator adds for one execution of the block, before any adds are placed."]
+    #[stable(feature = "measured", since = "CURRENT_RUSTC_VERSION")]
+    fn block_cost(block: IrBlock<'_>) -> u64;
+}
+
 macro_rules! handle {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
@@ -128,6 +136,10 @@ pub struct Cost {
 
 pub(crate) fn invoke<P: Measurement>(handle: u32) -> Value {
     P::measure(IrRegion { handle, lifetime: std::marker::PhantomData })
+}
+
+pub(crate) fn invoke_block_cost<P: BlockCost>(handle: u32) -> u64 {
+    P::block_cost(IrBlock { handle, lifetime: std::marker::PhantomData })
 }
 
 #[doc = "A value constructed against the associated result type on the compilation target."]
