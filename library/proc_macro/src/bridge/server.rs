@@ -9,7 +9,7 @@ use std::{panic, thread};
 
 use crate::bridge::{
     ApiTags, BridgeConfig, Buffer, Decode, Diagnostic, Encode, ExpnGlobals, Literal, Mark, Marked,
-    PanicMessage, TokenTree, client, handle,
+    PanicMessage, Session, TokenTree, client, handle,
 };
 
 pub(super) struct HandleStore<S: Server> {
@@ -100,7 +100,10 @@ macro_rules! measurement_server {
             let mut operation = "decode measurement request";
             let result = panic::catch_unwind(panic::AssertUnwindSafe(|| {
                 let mut reader = &buf[..];
-                let _tag = ApiTags::decode(&mut reader, &mut ());
+                assert!(
+                    matches!(ApiTags::decode(&mut reader, &mut ()), ApiTags::Measurement),
+                    "expansion request in a measurement session"
+                );
                 let server = server.expect("measurement handle used outside provider invocation");
                 match super::MeasurementTag::decode(&mut reader, &mut ()) {
                     $(super::MeasurementTag::$tag => {
@@ -128,8 +131,7 @@ macro_rules! measurement_server {
     };
 }
 measurement_api!(measurement_server);
-pub struct Dispatcher<'m, S: Server> {
-    measurements: Option<&'m dyn MeasurementServer>,
+pub struct Dispatcher<S: Server> {
     handle_store: HandleStore<S>,
     server: S,
 }
@@ -138,13 +140,13 @@ macro_rules! define_dispatcher {
     (
         $(fn $method:ident($($arg:ident: $arg_ty:ty),* $(,)?) $(-> $ret_ty:ty)?;)*
     ) => {
-        impl<S: Server> Dispatcher<'_, S> {
+        impl<S: Server> Dispatcher<S> {
             fn dispatch(&mut self, mut buf: Buffer) -> Buffer {
-                let Dispatcher { handle_store, server, measurements } = self;
+                let Dispatcher { handle_store, server } = self;
 
                 let mut reader = &buf[..];
                 match ApiTags::decode(&mut reader, &mut ()) {
-                    ApiTags::Measurement => return dispatch_measurement(*measurements, buf),
+                    ApiTags::Measurement => return dispatch_measurement(None, buf),
                     $(ApiTags::$method => {
                         let mut call_method = || {
                             $(let $arg = <$arg_ty>::decode(&mut reader, handle_store).unmark();)*
@@ -299,16 +301,15 @@ fn run_server<
     strategy: &impl ExecutionStrategy,
     server: S,
     input: I,
-    measurements: Option<&dyn MeasurementServer>,
     run_client: extern "C" fn(BridgeConfig<'_>) -> Buffer,
     force_show_panics: bool,
 ) -> Result<O, PanicMessage> {
-    let mut dispatcher = Dispatcher { handle_store: HandleStore::new(), server, measurements };
+    let mut dispatcher = Dispatcher { handle_store: HandleStore::new(), server };
 
     let globals = dispatcher.server.globals();
 
     let mut buf = Buffer::new();
-    (<ExpnGlobals<MarkedSpan<S>> as Mark>::mark(globals), input)
+    (Session::Expansion(<ExpnGlobals<MarkedSpan<S>> as Mark>::mark(globals)), input)
         .encode(&mut buf, &mut dispatcher.handle_store);
 
     buf = strategy.run_bridge_and_client(
@@ -321,16 +322,33 @@ fn run_server<
     Result::decode(&mut &buf[..], &mut dispatcher.handle_store)
 }
 
+fn run_measurement<O: for<'a, 's> Decode<'a, 's, ()>>(
+    strategy: &impl ExecutionStrategy,
+    measurements: &dyn MeasurementServer,
+    input: u32,
+    run_client: extern "C" fn(BridgeConfig<'_>) -> Buffer,
+    force_show_panics: bool,
+) -> Result<Result<O, ()>, PanicMessage> {
+    let mut buf = Buffer::new();
+    (Session::<()>::Measurement, input).encode(&mut buf, &mut ());
+    buf = strategy.run_bridge_and_client(
+        &mut |request| dispatch_measurement(Some(measurements), request),
+        buf,
+        run_client,
+        force_show_panics,
+    );
+    Result::decode(&mut &buf[..], &mut ())
+}
+
 impl client::Client {
-    pub fn measure<S: Server>(
+    pub fn measure(
         &self,
         strategy: &impl ExecutionStrategy,
-        server: S,
         measurements: &dyn MeasurementServer,
         region: u32,
         force_show_panics: bool,
     ) -> Result<Result<crate::measurement::Value, ()>, PanicMessage> {
-        run_server(strategy, server, region, Some(measurements), self.run, force_show_panics)
+        run_measurement(strategy, measurements, region, self.run, force_show_panics)
     }
 
     pub fn run1<S>(
@@ -344,7 +362,7 @@ impl client::Client {
         S: Server,
     {
         let client::Client { run } = *self;
-        run_server(strategy, server, <MarkedTokenStream<S>>::mark(input), None, run, force_show_panics)
+        run_server(strategy, server, <MarkedTokenStream<S>>::mark(input), run, force_show_panics)
             .map(|s| <Option<MarkedTokenStream<S>>>::unmark(s).unwrap_or_default())
     }
 
@@ -364,7 +382,6 @@ impl client::Client {
             strategy,
             server,
             (<MarkedTokenStream<S>>::mark(input), <MarkedTokenStream<S>>::mark(input2)),
-            None,
             run,
             force_show_panics,
         )

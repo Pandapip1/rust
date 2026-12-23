@@ -20,19 +20,29 @@ enum Handle {
 pub struct Inputs<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     span: Span,
+    provider: String,
     snapshots: Vec<&'a Snapshot>,
     handles: RefCell<FxIndexSet<Handle>>,
     failure: Cell<Option<ErrorGuaranteed>>,
 }
 
 impl<'a, 'tcx> Inputs<'a, 'tcx> {
-    pub fn new(tcx: TyCtxt<'tcx>, span: Span, snapshots: Vec<&'a Snapshot>) -> Self {
-        let mut handles = FxIndexSet::default();
-        handles.insert(Handle::Region);
-        Self { tcx, span, snapshots, handles: RefCell::new(handles), failure: Cell::new(None) }
+    fn new(tcx: TyCtxt<'tcx>, span: Span, provider: String, snapshots: Vec<&'a Snapshot>, root: Handle) -> Self {
+        let handles = RefCell::new(FxIndexSet::from_iter([root]));
+        Self { tcx, span, provider, snapshots, handles, failure: Cell::new(None) }
+    }
+
+    pub fn region(tcx: TyCtxt<'tcx>, span: Span, provider: String, snapshots: Vec<&'a Snapshot>) -> Self {
+        Self::new(tcx, span, provider, snapshots, Handle::Region)
     }
 
     pub fn root(&self) -> u32 { 0 }
+
+    pub fn tcx(&self) -> TyCtxt<'tcx> { self.tcx }
+
+    pub fn span(&self) -> Span { self.span }
+
+    pub fn provider(&self) -> &str { &self.provider }
 
     pub fn failure(&self) -> Option<ErrorGuaranteed> { self.failure.get() }
 
@@ -57,8 +67,13 @@ impl<'a, 'tcx> Inputs<'a, 'tcx> {
 impl MeasurementServer for Inputs<'_, '_> {
     fn report_failure(&self, operation: &str, message: Option<&str>) {
         let cause = message.unwrap_or("provider bridge panicked without a message");
-        let error = self.tcx.dcx().span_err(self.span, format!("measurement {operation}: {cause}"));
+        let provider = &self.provider;
+        let error = self.tcx.dcx().span_err(self.span, format!("measurement provider {provider}: {operation}: {cause}"));
         self.failure.set(Some(error));
+    }
+
+    fn expansion_api(&self, api: String) -> Result<(), String> {
+        Err(format!("`{api}` is an expansion API and is unavailable while measuring"))
     }
 
     fn ir_snapshots(&self, region: u32) -> Result<Vec<u32>, String> {

@@ -22,12 +22,33 @@ fn exec_strategy(sess: &Session) -> impl pm::bridge::server::ExecutionStrategy +
     }
 }
 
-pub fn run_measurement<S: pm::bridge::server::Server>(
-    tcx: TyCtxt<'_>,
-    span: Span,
-    provider: ty::Ty<'_>,
+fn measurement_result<T>(
+    measurements: &measurement_server::Inputs<'_, '_>,
+    result: Result<Result<T, ()>, pm::bridge::PanicMessage>,
+) -> Result<T, ErrorGuaranteed> {
+    if let Some(error) = measurements.failure() {
+        return Err(error);
+    }
+    let dcx = measurements.tcx().dcx();
+    let provider = measurements.provider();
+    result
+        .map_err(|panic| {
+            let message = match panic.into_string() {
+                Some(cause) => format!("measurement provider {provider} panicked: {cause}"),
+                None => format!("measurement provider {provider} panicked without a message"),
+            };
+            dcx.span_err(measurements.span(), message)
+        })?
+        .map_err(|()| {
+            dcx.span_err(
+                measurements.span(),
+                format!("measurement bridge failed for {provider} without a diagnostic"),
+            )
+        })
+}
+
+pub fn run_measurement(
     client: &pm::bridge::client::Client,
-    server: S,
     measurements: &measurement_server::Inputs<'_, '_>,
 ) -> Result<rustc_middle::mir::MeasurementValue, ErrorGuaranteed> {
     fn convert(value: pm::measurement::Value) -> rustc_middle::mir::MeasurementValue {
@@ -41,22 +62,12 @@ pub fn run_measurement<S: pm::bridge::server::Server>(
             }
         }
     }
-    let value = client.measure(
-        &exec_strategy(tcx.sess), server, measurements, measurements.root(),
-        tcx.sess.opts.unstable_opts.proc_macro_backtrace,
-    ).map_err(|panic| {
-        let message = match panic.into_string() {
-            Some(cause) => format!("measurement provider {provider} panicked: {cause}"),
-            None => format!("measurement provider {provider} panicked without a message"),
-        };
-        tcx.dcx().span_err(span, message)
-    })?;
-    if let Some(error) = measurements.failure() {
-        return Err(error);
-    }
-    value.map(convert).map_err(|()| {
-        tcx.dcx().span_err(span, format!("measurement bridge failed for {provider} without a diagnostic"))
-    })
+    let sess = measurements.tcx().sess;
+    let result = client.measure(
+        &exec_strategy(sess), measurements, measurements.root(),
+        sess.opts.unstable_opts.proc_macro_backtrace,
+    );
+    measurement_result(measurements, result).map(convert)
 }
 
 fn record_expand_proc_macro<'a>(

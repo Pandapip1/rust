@@ -27,6 +27,7 @@ macro_rules! measurement_api {
             IrBlocks: fn ir_blocks(function: u32) -> Vec<u32>;
             IrInstructions: fn ir_instructions(block: u32) -> Vec<u32>;
             IrCost: fn ir_cost(instruction: u32, kind: CostKind) -> Option<(i64, u64)>;
+            ExpansionApi: fn expansion_api(api: String) -> ();
         }
     };
 }
@@ -477,6 +478,18 @@ pub struct ExpnGlobals<Span> {
 
 compound_traits!(
     struct ExpnGlobals<Span> { def_site, call_site, mixed_site }
+);
+
+pub enum Session<Span> {
+    Expansion(ExpnGlobals<Span>),
+    Measurement,
+}
+
+compound_traits!(
+    enum Session<Span> {
+        Expansion(globals),
+        Measurement,
+    }
 );
 
 rpc_encode_decode!(

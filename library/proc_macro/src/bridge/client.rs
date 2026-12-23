@@ -7,7 +7,7 @@ use std::{fmt, mem, panic};
 
 use crate::bridge::{
     ApiTags, BridgeConfig, Buffer, Decode, Diagnostic, Encode, ExpnGlobals, Literal, PanicMessage,
-    TokenTree, closure, handle,
+    Session, TokenTree, closure, handle,
 };
 
 pub(crate) struct TokenStream {
@@ -89,16 +89,29 @@ impl Clone for TokenStream {
 
 impl Span {
     pub(crate) fn def_site() -> Span {
-        Bridge::with(|bridge| bridge.globals.def_site)
+        expansion_globals("Span::def_site").def_site
     }
 
     pub(crate) fn call_site() -> Span {
-        Bridge::with(|bridge| bridge.globals.call_site)
+        expansion_globals("Span::call_site").call_site
     }
 
     pub(crate) fn mixed_site() -> Span {
-        Bridge::with(|bridge| bridge.globals.mixed_site)
+        expansion_globals("Span::mixed_site").mixed_site
     }
+}
+
+fn expansion_globals(api: &str) -> ExpnGlobals<Span> {
+    Bridge::with(|bridge| match &bridge.session {
+        Session::Expansion(globals) => Some(globals.clone()),
+        Session::Measurement => None,
+    })
+    .unwrap_or_else(|| refuse_expansion_api(api))
+}
+
+fn refuse_expansion_api(api: &str) -> ! {
+    Methods::expansion_api(api.to_owned());
+    panic::resume_unwind(Box::new(ReportedMeasurementFailure))
 }
 
 impl fmt::Debug for Span {
@@ -117,6 +130,9 @@ macro_rules! define_client_side {
         impl Methods {
             $(pub(crate) fn $method($($arg: $arg_ty),*) $(-> $ret_ty)? {
                 Bridge::with(|bridge| {
+                    if let Session::Measurement = bridge.session {
+                        return None;
+                    }
                     let mut buf = bridge.cached_buffer.take();
 
                     buf.clear();
@@ -129,8 +145,9 @@ macro_rules! define_client_side {
 
                     bridge.cached_buffer = buf;
 
-                    r.unwrap_or_else(|e| panic::resume_unwind(e.into()))
+                    Some(r.unwrap_or_else(|e| panic::resume_unwind(e.into())))
                 })
+                .unwrap_or_else(|| refuse_expansion_api(stringify!($method)))
             })*
         }
     }
@@ -171,8 +188,7 @@ struct Bridge<'a> {
     /// Server-side function that the client uses to make requests.
     dispatch: closure::Closure<'a>,
 
-    /// Provided globals for this macro expansion.
-    globals: ExpnGlobals<Span>,
+    session: Session<Span>,
 }
 
 impl<'a> !Send for Bridge<'a> {}
@@ -282,10 +298,10 @@ where
         Symbol::invalidate_all();
 
         let reader = &mut &buf[..];
-        let (globals, input) = <(ExpnGlobals<Span>, A)>::decode(reader, &mut ());
+        let (session, input) = <(Session<Span>, A)>::decode(reader, &mut ());
 
         // Put the buffer we used for input back in the `Bridge` for requests.
-        let state = RefCell::new(Bridge { cached_buffer: buf.take(), dispatch, globals });
+        let state = RefCell::new(Bridge { cached_buffer: buf.take(), dispatch, session });
 
         let output = state::set(&state, || f(input));
 
@@ -305,17 +321,17 @@ where
     buf
 }
 
+fn measure<R>(f: impl FnOnce() -> R) -> Result<R, ()> {
+    panic::catch_unwind(panic::AssertUnwindSafe(f)).or_else(|payload| {
+        if payload.is::<ReportedMeasurementFailure>() { Err(()) } else { panic::resume_unwind(payload) }
+    })
+}
+
 impl Client {
     pub const fn measurement<P: crate::measurement::Measurement>() -> Self {
         Client {
             run: super::selfless_reify::reify_to_extern_c_fn_hrt_bridge(move |bridge| {
-                run_client(bridge, |region| {
-                    match panic::catch_unwind(|| crate::measurement::invoke::<P>(region)) {
-                        Ok(value) => Ok(value),
-                        Err(payload) if payload.is::<ReportedMeasurementFailure>() => Err(()),
-                        Err(payload) => panic::resume_unwind(payload),
-                    }
-                })
+                run_client(bridge, |region| measure(|| crate::measurement::invoke::<P>(region)))
             }),
         }
     }
