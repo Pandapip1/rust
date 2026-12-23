@@ -580,6 +580,7 @@ symbols! {
         ceilf32,
         ceilf64,
         ceilf128,
+        cell,
         cfg,
         cfg_accessible,
         cfg_attr,

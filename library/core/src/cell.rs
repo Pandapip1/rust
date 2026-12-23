@@ -309,6 +309,7 @@ pub use once::OnceCell;
 ///
 /// See the [module-level documentation](self) for more.
 #[rustc_diagnostic_item = "Cell"]
+#[lang = "cell"]
 #[stable(feature = "rust1", since = "1.0.0")]
 #[repr(transparent)]
 #[rustc_pub_transparent]
