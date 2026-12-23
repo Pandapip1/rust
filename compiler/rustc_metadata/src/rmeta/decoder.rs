@@ -1026,6 +1026,17 @@ impl CrateMetadata {
         (self.raw_proc_macros.unwrap()[pos], kind.decode((self, tcx)))
     }
 
+    pub(crate) fn measurement_provider_client(
+        &self,
+        tcx: TyCtxt<'_>,
+        name: Symbol,
+    ) -> Option<ProcMacroClient> {
+        let data = self.root.proc_macro_data.as_ref()?;
+        let position =
+            data.measurement_providers.decode((self, tcx)).position(|provider| provider == name)?;
+        Some(self.raw_proc_macros?[data.macros.num_elems + position])
+    }
+
     fn opt_item_name(&self, item_index: DefIndex) -> Option<Symbol> {
         let def_key = self.def_key(item_index);
         def_key.disambiguated_data.data.get_opt_name().or_else(|| {

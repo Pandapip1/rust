@@ -352,6 +352,11 @@ impl<'a> CrateLocator<'a> {
         self.path_kind = path_kind;
     }
 
+    pub(crate) fn for_measurement_provider(&mut self, sess: &'a Session, path: CanonicalizedPath) {
+        self.for_proc_macro(sess, PathKind::Dependency);
+        self.exact_paths = vec![path];
+    }
+
     pub(crate) fn for_target_proc_macro(&mut self, sess: &'a Session, path_kind: PathKind) {
         self.is_proc_macro = true;
         self.target = &sess.target;

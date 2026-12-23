@@ -194,6 +194,9 @@ pub(crate) struct ProcMacroData {
     proc_macro_decls_static: DefIndex,
     stability: Option<hir::Stability>,
     macros: LazyArray<(DefIndex, LazyValue<ProcMacroKind>)>,
+    /// Names of the crate-root measurement provider structs. Their clients follow the macros
+    /// in the proc-macro decls, in this order.
+    measurement_providers: LazyArray<Symbol>,
 }
 
 #[derive(MetadataEncodable, LazyDecodable)]

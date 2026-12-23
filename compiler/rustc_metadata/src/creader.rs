@@ -79,6 +79,8 @@ pub struct CStore {
     unused_externs: Vec<Symbol>,
 
     used_extern_options: FxHashSet<Symbol>,
+    /// Host proc-macro crates loaded from `--extern measurement,noprelude:name=path`, by name.
+    measurement_providers: UnordMap<Symbol, CrateNum>,
     /// Whether there was a failure in resolving crate,
     /// it's used to suppress some diagnostics that would otherwise too noisey.
     has_crate_resolve_with_fail: bool,
@@ -554,6 +556,7 @@ impl CStore {
             resolved_externs: UnordMap::default(),
             unused_externs: Vec::new(),
             used_extern_options: Default::default(),
+            measurement_providers: Default::default(),
             has_crate_resolve_with_fail: false,
         }
     }
@@ -946,6 +949,57 @@ impl CStore {
         Ok(crate::host_dylib::dlsym_proc_macros(path, stable_crate_id)?)
     }
 
+    fn inject_measurement_providers(&mut self, tcx: TyCtxt<'_>) {
+        for (name, path) in tcx.sess.opts.measurement_externs.iter() {
+            let name = Symbol::intern(name);
+            let mut locator = CrateLocator::new(
+                tcx.sess,
+                &*self.metadata_loader,
+                name,
+                false,
+                None,
+                None,
+                PathKind::Dependency,
+            );
+            locator.for_measurement_provider(tcx.sess, path.clone());
+            let mut crate_rejections = CrateRejections::default();
+            let cnum = match self.load(&locator, &mut crate_rejections) {
+                Ok(Some(LoadResult::Previous(cnum))) => Ok(cnum),
+                Ok(Some(LoadResult::Loaded(library))) => self.register_crate(
+                    tcx,
+                    None,
+                    CrateOrigin::Injected,
+                    library,
+                    CrateDepKind::MacrosOnly,
+                    name,
+                    Some(true),
+                ),
+                Ok(None) => Err(locator.into_error(crate_rejections, None)),
+                Err(err) => Err(err),
+            };
+            match cnum {
+                Ok(cnum) => {
+                    self.measurement_providers.insert(name, cnum);
+                }
+                Err(err) => err.report(tcx.sess, DUMMY_SP, false),
+            }
+        }
+    }
+
+    /// The host client of measurement provider `provider`, a crate-root struct of a crate whose
+    /// host dylib was given with `--extern measurement,noprelude:name=path`.
+    pub fn measurement_provider_client(
+        &self,
+        tcx: TyCtxt<'_>,
+        provider: DefId,
+    ) -> Option<ProcMacroClient> {
+        if tcx.opt_parent(provider) != Some(provider.krate.as_def_id()) {
+            return None;
+        }
+        let cnum = *self.measurement_providers.get(&tcx.crate_name(provider.krate))?;
+        self.get_crate_data(cnum).measurement_provider_client(tcx, tcx.item_name(provider))
+    }
+
     fn inject_panic_runtime(&mut self, tcx: TyCtxt<'_>, krate: &ast::Crate) {
         // If we're only compiling an rlib, then there's no need to select a
         // panic runtime, so we just skip this section entirely.
@@ -1285,6 +1339,7 @@ impl CStore {
         self.inject_profiler_runtime(tcx);
         self.inject_allocator_crate(tcx, krate);
         self.inject_panic_runtime(tcx, krate);
+        self.inject_measurement_providers(tcx);
 
         self.report_unused_deps_in_crate(tcx, krate);
         self.report_future_incompatible_deps(tcx, krate);

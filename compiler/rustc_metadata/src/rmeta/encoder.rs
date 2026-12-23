@@ -2060,8 +2060,14 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
             }
 
             let macros = self.lazy_array(macros);
+            let measurement_providers = self.lazy_array(
+                tcx.resolutions(())
+                    .measurement_providers
+                    .iter()
+                    .map(|&provider| tcx.item_name(provider.to_def_id())),
+            );
 
-            Some(ProcMacroData { proc_macro_decls_static, stability, macros })
+            Some(ProcMacroData { proc_macro_decls_static, stability, macros, measurement_providers })
         } else {
             None
         }
