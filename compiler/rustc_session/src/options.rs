@@ -1155,6 +1155,9 @@ pub mod parse {
         v: Option<&str>,
     ) -> bool {
         let Some(v) = v else { return false };
+        if v.is_empty() {
+            return true;
+        }
         let entries = v
             .split(',')
             .map(|entry| {
