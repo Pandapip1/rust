@@ -99,7 +99,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use rustc_data_structures::either::Either;
-use rustc_data_structures::fx::{FxIndexMap, FxIndexSet};
+use rustc_data_structures::fx::{FxHashSet, FxIndexMap, FxIndexSet};
 use rustc_data_structures::sync::par_join;
 use rustc_data_structures::unord::{UnordMap, UnordSet};
 use rustc_hir::attrs::lang_items::LangItem;
@@ -110,13 +110,16 @@ use rustc_hir::definitions::DefPathDataName;
 use rustc_middle::bug;
 use rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags;
 use rustc_middle::middle::exported_symbols::{SymbolExportInfo, SymbolExportLevel};
-use rustc_middle::mir::StatementKind;
+use rustc_middle::mir::visit::Visitor;
+use rustc_middle::mir::{
+    self, Body, ConstOperand, Location, MeasurementKey, Promoted, Rvalue, StatementKind,
+};
 use rustc_middle::mono::{
-    CodegenUnit, CodegenUnitNameBuilder, InstantiationMode, MonoItem, MonoItemData,
-    MonoItemPartitions, Visibility,
+    CodegenUnit, CodegenUnitNameBuilder, InstantiationMode, MeasurementRead, MonoItem,
+    MonoItemData, MonoItemPartitions, Visibility,
 };
 use rustc_middle::ty::print::{characteristic_def_id_of_type, with_no_trimmed_paths};
-use rustc_middle::ty::{self, InstanceKind, ShimKind, TyCtxt};
+use rustc_middle::ty::{self, Instance, InstanceKind, ShimKind, TyCtxt, TypeFoldable};
 use rustc_middle::util::Providers;
 use rustc_session::CodegenUnits;
 use rustc_session::config::{DumpMonoStatsFormat, SwitchWithOptPath};
@@ -132,6 +135,10 @@ use crate::unmarked_loops;
 struct PartitioningCx<'a, 'tcx> {
     tcx: TyCtxt<'tcx>,
     usage_map: &'a UsageMap<'tcx>,
+    /// G2 stage instances: defined only by their stage module, so no codegen unit places them.
+    stages: &'a UnordSet<MonoItem<'tcx>>,
+    /// Statics some stage references; a stage only declares them, so they stay visible.
+    stage_statics: &'a UnordSet<MonoItem<'tcx>>,
 }
 
 struct PlacedMonoItems<'tcx> {
@@ -146,13 +153,22 @@ fn partition<'tcx, I>(
     tcx: TyCtxt<'tcx>,
     mono_items: I,
     usage_map: &UsageMap<'tcx>,
+    measurement_reads: &[MeasurementRead<'tcx>],
 ) -> Vec<CodegenUnit<'tcx>>
 where
     I: Iterator<Item = MonoItem<'tcx>>,
 {
     let _prof_timer = tcx.prof.generic_activity("cgu_partitioning");
 
-    let cx = &PartitioningCx { tcx, usage_map };
+    let stages: UnordSet<_> =
+        measurement_reads.iter().map(|read| MonoItem::Fn(read.key.target)).collect();
+    let stage_statics: UnordSet<_> = measurement_reads
+        .iter()
+        .flat_map(|read| tcx.measurement_stage_items(read.key.target))
+        .filter(|item| matches!(item, MonoItem::Static(_)))
+        .copied()
+        .collect();
+    let cx = &PartitioningCx { tcx, usage_map, stages: &stages, stage_statics: &stage_statics };
 
     // Place all mono items into a codegen unit. `place_mono_items` is
     // responsible for initializing the CGU size estimates.
@@ -219,6 +235,9 @@ where
     let cgu_name_cache = &mut UnordMap::default();
 
     for mono_item in mono_items {
+        if cx.stages.contains(&mono_item) {
+            continue;
+        }
         // Handle only root (GloballyShared) items directly here. Inlined (LocalCopy) items
         // are handled at the bottom of the loop based on reachability, with one exception.
         // The #[lang = "start"] item is the program entrypoint, so there are no calls to it in MIR.
@@ -572,7 +591,7 @@ fn internalize_symbols<'tcx>(
         let home_cgu = MonoItemPlacement::SingleCgu(cgu.name());
 
         for (item, data) in cgu.items_mut() {
-            if !internalization_candidates.contains(item) {
+            if !internalization_candidates.contains(item) || cx.stage_statics.contains(item) {
                 // This item is no candidate for internalizing, so skip it.
                 continue;
             }
@@ -1183,10 +1202,12 @@ fn collect_and_partition_mono_items(tcx: TyCtxt<'_>, (): ()) -> MonoItemPartitio
     // (codegen relies on this and ICEs will happen if this is violated.)
     tcx.dcx().abort_if_errors();
 
+    let measurement_reads = measurement_reads(tcx, &items);
     let (codegen_units, _) = tcx.sess.time("partition_and_assert_distinct_symbols", || {
         par_join(
             || {
-                let mut codegen_units = partition(tcx, items.iter().copied(), &usage_map);
+                let mut codegen_units =
+                    partition(tcx, items.iter().copied(), &usage_map, measurement_reads);
                 codegen_units[0].make_primary();
                 &*tcx.arena.alloc_from_iter(codegen_units)
             },
@@ -1271,7 +1292,108 @@ fn collect_and_partition_mono_items(tcx: TyCtxt<'_>, (): ()) -> MonoItemPartitio
         }
     }
 
-    MonoItemPartitions { all_mono_items: tcx.arena.alloc(mono_items), codegen_units }
+    MonoItemPartitions {
+        all_mono_items: tcx.arena.alloc(mono_items),
+        codegen_units,
+        measurement_reads,
+    }
+}
+
+/// Every measured value whose owner is this crate that a collected function body reads, or a
+/// constant or static initializer the collector evaluates (directly or through other constants),
+/// in the deterministic order of the collected items and of each body's statements.
+fn measurement_reads<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    items: &[MonoItem<'tcx>],
+) -> &'tcx [MeasurementRead<'tcx>] {
+    let mut reads = ReadCollector { tcx, reads: FxIndexMap::default(), seen: FxHashSet::default() };
+    for item in items {
+        match *item {
+            MonoItem::Fn(instance) => reads.walk(instance, tcx.instance_mir(instance.def)),
+            MonoItem::Static(def_id) => {
+                reads.walk(Instance::mono(tcx, def_id), tcx.mir_for_ctfe(def_id))
+            }
+            MonoItem::GlobalAsm(_) => {}
+        }
+    }
+    tcx.arena.alloc_from_iter(reads.reads.into_values())
+}
+
+struct ReadCollector<'tcx> {
+    tcx: TyCtxt<'tcx>,
+    reads: FxIndexMap<MeasurementKey<'tcx>, MeasurementRead<'tcx>>,
+    seen: FxHashSet<(Instance<'tcx>, Option<Promoted>)>,
+}
+
+impl<'tcx> ReadCollector<'tcx> {
+    fn walk(&mut self, instance: Instance<'tcx>, body: &'tcx Body<'tcx>) {
+        BodyReads { cx: self, instance, body }.visit_body(body);
+    }
+}
+
+struct BodyReads<'a, 'tcx> {
+    cx: &'a mut ReadCollector<'tcx>,
+    instance: Instance<'tcx>,
+    body: &'tcx Body<'tcx>,
+}
+
+impl<'tcx> BodyReads<'_, 'tcx> {
+    fn monomorphize<T: TypeFoldable<TyCtxt<'tcx>>>(&self, value: T) -> T {
+        self.instance.instantiate_mir_and_normalize_erasing_regions(
+            self.cx.tcx,
+            ty::TypingEnv::fully_monomorphized(),
+            ty::EarlyBinder::bind(value),
+        )
+    }
+}
+
+impl<'tcx> Visitor<'tcx> for BodyReads<'_, 'tcx> {
+    fn visit_rvalue(&mut self, rvalue: &Rvalue<'tcx>, location: Location) {
+        if let Rvalue::Measured(measurement) = rvalue {
+            let tcx = self.cx.tcx;
+            let measurement = self.monomorphize(**measurement);
+            let span = self.body.source_info(location).span;
+            let key = measurement.resolve(tcx, ty::TypingEnv::fully_monomorphized(), span);
+            if key.owner(tcx) == LOCAL_CRATE {
+                self.cx.reads.entry(key).or_insert(MeasurementRead {
+                    key,
+                    result: measurement.result,
+                    span,
+                });
+            }
+        }
+        self.super_rvalue(rvalue, location);
+    }
+
+    fn visit_const_operand(&mut self, constant: &ConstOperand<'tcx>, _location: Location) {
+        let tcx = self.cx.tcx;
+        let mir::Const::Unevaluated(uv, _) = self.monomorphize(constant.const_) else { return };
+        let (instance, body) = match uv.promoted {
+            Some(promoted) => {
+                let instance = Instance::new_raw(uv.def, uv.args);
+                (instance, &tcx.promoted_mir(uv.def)[promoted])
+            }
+            None => {
+                let env = ty::TypingEnv::fully_monomorphized();
+                let instance = if tcx.def_kind(uv.def) == DefKind::InlineConst {
+                    Instance::new_raw(uv.def, uv.args)
+                } else {
+                    let Ok(Some(instance)) = Instance::try_resolve(tcx, env, uv.def, uv.args)
+                    else {
+                        return;
+                    };
+                    instance
+                };
+                if !tcx.is_mir_available(instance.def_id()) {
+                    return;
+                }
+                (instance, tcx.mir_for_ctfe(instance.def_id()))
+            }
+        };
+        if self.cx.seen.insert((instance, uv.promoted)) {
+            self.cx.walk(instance, body);
+        }
+    }
 }
 
 /// Outputs stats about instantiation counts and estimated size, per `MonoItem`'s

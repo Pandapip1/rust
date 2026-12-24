@@ -340,6 +340,24 @@ impl ToStableHashKey for MonoItem<'_> {
 pub struct MonoItemPartitions<'tcx> {
     pub codegen_units: &'tcx [CodegenUnit<'tcx>],
     pub all_mono_items: &'tcx DefIdSet,
+    /// Every measured value a collected body reads whose owner is this crate, in collection
+    /// order. Each target has a G2 stage; the codegen units only declare it.
+    pub measurement_reads: &'tcx [MeasurementRead<'tcx>],
+}
+
+#[derive(Debug, StableHash, Copy, Clone)]
+pub struct MeasurementRead<'tcx> {
+    pub key: crate::mir::MeasurementKey<'tcx>,
+    pub result: Ty<'tcx>,
+    pub span: Span,
+}
+
+impl<'tcx> MonoItemPartitions<'tcx> {
+    /// The measured instances this crate builds a G2 stage for, without repeats.
+    pub fn measurement_stages(&self) -> impl Iterator<Item = Instance<'tcx>> {
+        let mut seen = rustc_data_structures::fx::FxHashSet::default();
+        self.measurement_reads.iter().map(|read| read.key.target).filter(move |target| seen.insert(*target))
+    }
 }
 
 #[derive(Debug, StableHash)]
@@ -619,6 +637,12 @@ impl<'tcx> CodegenUnitNameBuilder<'tcx> {
 
     pub fn measurement_data_name(tcx: TyCtxt<'tcx>) -> Symbol {
         Self::new(tcx).build_cgu_name(LOCAL_CRATE, std::iter::empty::<&str>(), Some("measurements"))
+    }
+
+    /// The module name of the G2 stage of `instance`: distinct per instance, stable across sessions.
+    pub fn measurement_stage_name(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Symbol {
+        let id = crate::mir::measurement::instance_id(tcx, instance).to_hex();
+        Self::new(tcx).build_cgu_name(LOCAL_CRATE, ["measurement-stage"], Some(id))
     }
 
     /// CGU names should fulfill the following requirements:
