@@ -17,8 +17,9 @@ use rustc_data_structures::sync::{
 };
 use rustc_data_structures::{Limit, thousands};
 use rustc_errors::timings::TimingSection;
-use rustc_errors::{Diag, DiagCtxtHandle, Diagnostic, Level};
+use rustc_errors::{Diag, DiagCtxtHandle, Diagnostic, ErrorGuaranteed, Level};
 use rustc_expand::base::{ExtCtxt, LintStoreExpand};
+use rustc_expand::proc_macro::measurement_server;
 use rustc_feature::Features;
 use rustc_fs_util::try_canonicalize;
 use rustc_hir::attrs::AttributeKind;
@@ -30,6 +31,7 @@ use rustc_lint::{BufferedEarlyLint, EarlyCheckNode, LintStore, unerased_lint_sto
 use rustc_metadata::EncodedMetadata;
 use rustc_metadata::creader::CStore;
 use rustc_middle::arena::Arena;
+use rustc_middle::mir;
 use rustc_middle::ty::{self, RegisteredTools, TyCtxt};
 use rustc_middle::util::Providers;
 use rustc_parse::lexer::StripTokens;
@@ -895,9 +897,42 @@ pub fn write_interface<'tcx>(tcx: TyCtxt<'tcx>) {
     }
 }
 
+/// Runs the provider of `key` on the G2 stage of `key.target`.
+fn measurement_value<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    key: mir::MeasurementKey<'tcx>,
+) -> Result<mir::MeasurementValue, ErrorGuaranteed> {
+    let declaration =
+        mir::measurement::require_local_declaration(tcx, key, tcx.def_span(key.target.def_id()))?;
+    let stage = tcx.measurement_stage(key.target)?;
+    let client = match *key.provider.kind() {
+        ty::Adt(provider, _) => {
+            CStore::from_tcx(tcx).measurement_provider_client(tcx, provider.did())
+        }
+        _ => None,
+    };
+    let Some(client) = client else {
+        return Err(tcx.dcx().span_err(
+            declaration.span,
+            format!(
+                "`{}` is not a measurement provider given with `--extern measurement`",
+                key.provider
+            ),
+        ));
+    };
+    let inputs = measurement_server::Inputs::region(
+        tcx,
+        declaration.span,
+        key.provider.to_string(),
+        vec![&stage.snapshot],
+    );
+    rustc_expand::proc_macro::run_measurement(&client, &inputs)
+}
+
 pub static DEFAULT_QUERY_PROVIDERS: LazyLock<Providers> = LazyLock::new(|| {
     let providers = &mut Providers::default();
     providers.queries.analysis = analysis;
+    providers.queries.measurement_value = measurement_value;
     providers.queries.resolver_for_lowering_raw = resolver_for_lowering_raw;
     providers.queries.stripped_cfg_items = |tcx, _| &tcx.resolutions(()).stripped_cfg_items[..];
     providers.queries.resolutions = |tcx, ()| tcx.resolver_for_lowering_raw(()).2;

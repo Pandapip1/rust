@@ -320,6 +320,20 @@ impl<'tcx, M: Machine<'tcx>> InterpCx<'tcx, M> {
         interp_ok(())
     }
 
+    /// Writes the value this crate's G2 stage of `key.target` measures (QS1: runtime reads see
+    /// the same frozen code). A const read inside its own stage is a query cycle.
+    fn write_local_measurement(
+        &mut self,
+        key: mir::MeasurementKey<'tcx>,
+        dest: &PlaceTy<'tcx, M::Provenance>,
+    ) -> InterpResult<'tcx> {
+        let value = match self.tcx.measurement_value(key) {
+            Ok(value) => value,
+            Err(guar) => throw_inval!(AlreadyReported(ReportedErrorInfo::non_const_eval_error(guar))),
+        };
+        self.write_measurement(value, dest)
+    }
+
     pub(crate) fn write_measurement(
         &mut self,
         value: &mir::MeasurementValue,

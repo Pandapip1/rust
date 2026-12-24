@@ -428,6 +428,7 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
     backend: B,
     tcx: TyCtxt<'_>,
     allocator_module: Option<ModuleCodegen<B::Module>>,
+    measurement_data: Option<CompiledModule>,
 ) -> OngoingCodegen<B> {
     let (coordinator_send, coordinator_receive) = channel();
 
@@ -453,6 +454,7 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
 
     OngoingCodegen {
         backend,
+        measurement_data,
 
         codegen_worker_receive,
         shared_emitter_main,
@@ -2148,6 +2150,8 @@ impl<B: WriteBackendMethods> Drop for Coordinator<B> {
 
 pub struct OngoingCodegen<B: WriteBackendMethods> {
     backend: B,
+    /// The object defining this crate's measured values, linked beside the LTO output.
+    measurement_data: Option<CompiledModule>,
     output_filenames: Arc<OutputFilenames>,
     // Field order below is intended to terminate the coordinator thread before two fields below
     // drop and prematurely close channels used by coordinator thread. See `Coordinator`'s
@@ -2235,6 +2239,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
 
         let mut compiled_modules =
             compiled_modules.expect("fatal error emitted but not sent to SharedEmitter");
+        compiled_modules.modules.extend(self.measurement_data);
 
         // Regardless of what order these modules completed in, report them to
         // the backend in the same order every time to ensure that we're handing

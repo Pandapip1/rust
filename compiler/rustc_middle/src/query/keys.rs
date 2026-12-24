@@ -82,6 +82,12 @@ impl<'tcx> QueryKey for ty::Instance<'tcx> {
     }
 }
 
+impl<'tcx> QueryKey for mir::MeasurementKey<'tcx> {
+    fn default_span(&self, tcx: TyCtxt<'_>) -> Span {
+        self.target.default_span(tcx)
+    }
+}
+
 impl<'tcx> QueryKey for mir::interpret::GlobalId<'tcx> {
     fn default_span(&self, tcx: TyCtxt<'_>) -> Span {
         self.instance.default_span(tcx)

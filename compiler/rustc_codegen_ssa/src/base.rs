@@ -24,7 +24,9 @@ use rustc_middle::middle::exported_symbols::{self, SymbolExportKind};
 use rustc_middle::middle::lang_items;
 use rustc_middle::mir::interpret::{CTFE_ALLOC_SALT, ErrorHandled, Scalar};
 use rustc_middle::mir::{BinOp, ConstValue};
-use rustc_middle::mono::{CodegenUnit, CodegenUnitNameBuilder, MonoItem, MonoItemPartitions};
+use rustc_middle::mono::{
+    CodegenUnit, CodegenUnitNameBuilder, MeasurementRead, MonoItem, MonoItemPartitions,
+};
 use rustc_middle::query::Providers;
 use rustc_middle::ty::layout::{HasTyCtxt, HasTypingEnv, LayoutOf, TyAndLayout};
 use rustc_middle::ty::{self, Instance, PatternKind, Ty, TyCtxt, UintTy, Unnormalized};
@@ -50,8 +52,8 @@ use crate::mir::operand::OperandValue;
 use crate::mir::place::PlaceRef;
 use crate::traits::*;
 use crate::{
-    CachedModuleCodegen, CodegenLintLevelSpecs, CrateInfo, EiiLinkageImplInfo, EiiLinkageInfo,
-    ModuleCodegen, diagnostics, meth, mir,
+    CachedModuleCodegen, CodegenLintLevelSpecs, CompiledModule, CrateInfo, EiiLinkageImplInfo,
+    EiiLinkageInfo, ModuleCodegen, diagnostics, meth, mir,
 };
 
 pub(crate) fn bin_op_to_icmp_predicate(op: BinOp, signed: bool) -> IntPredicate {
@@ -718,7 +720,7 @@ pub fn allocator_shim_contents(tcx: TyCtxt<'_>, kind: AllocatorKind) -> Vec<Allo
 }
 
 pub fn codegen_crate<
-    B: ExtraBackendMethods<Module = M> + WriteBackendMethods<Module = M>,
+    B: CodegenBackend + ExtraBackendMethods<Module = M> + WriteBackendMethods<Module = M>,
     M: Send,
 >(
     backend: B,
@@ -740,7 +742,8 @@ pub fn codegen_crate<
 
     // Run the monomorphization collector and partition the collected items into
     // codegen units.
-    let MonoItemPartitions { codegen_units, .. } = tcx.collect_and_partition_mono_items(());
+    let MonoItemPartitions { codegen_units, measurement_reads, .. } =
+        tcx.collect_and_partition_mono_items(());
 
     // Force all codegen_unit queries so they are already either red or green
     // when compile_codegen_unit accesses them. We are not able to re-execute
@@ -767,7 +770,12 @@ pub fn codegen_crate<
         None
     };
 
-    let ongoing_codegen = start_async_codegen(backend.clone(), tcx, allocator_module);
+    let measurement_data = tcx
+        .sess
+        .time("write_measurement_data", || measurement_data(&backend, tcx, measurement_reads));
+
+    let ongoing_codegen =
+        start_async_codegen(backend.clone(), tcx, allocator_module, measurement_data);
 
     // For better throughput during parallel processing by LLVM, we used to sort
     // CGUs largest to smallest. This would lead to better thread utilization
@@ -902,6 +910,32 @@ pub fn codegen_crate<
 
     ongoing_codegen.check_for_errors(tcx.sess);
     ongoing_codegen
+}
+
+/// The data object defining what every local measurement read of this crate measured, from the
+/// same query CTFE reads.
+fn measurement_data<'tcx, B: CodegenBackend>(
+    backend: &B,
+    tcx: TyCtxt<'tcx>,
+    reads: &[MeasurementRead<'tcx>],
+) -> Option<CompiledModule> {
+    let values: Vec<_> = reads
+        .iter()
+        .filter_map(|read| {
+            let value = tcx.measurement_value(read.key).ok()?;
+            let alloc = rustc_const_eval::const_eval::materialize_measurement(
+                tcx,
+                read.span,
+                read.key,
+                read.result,
+                value,
+            )
+            .ok()?;
+            Some((read.key, alloc))
+        })
+        .collect();
+    tcx.dcx().abort_if_errors();
+    backend.write_measurement_data(tcx, &values)
 }
 
 /// Returns whether a call from the current crate to the [`Instance`] would produce a call

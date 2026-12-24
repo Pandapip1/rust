@@ -2804,6 +2804,15 @@ rustc_queries! {
         no_hash
     }
 
+    /// The value the provider of `key` measures from the G2 stage of `key.target`, read alike
+    /// by CTFE and by the runtime data of this crate.
+    query measurement_value(key: mir::MeasurementKey<'tcx>) -> Result<&'tcx mir::MeasurementValue, ErrorGuaranteed> {
+        desc { "measuring `{}` with `{}`", key.target, key.provider }
+        arena_cache
+        eval_always
+        no_hash
+    }
+
     query size_estimate(key: ty::Instance<'tcx>) -> usize {
         desc { "estimating codegen size of `{}`", key }
         cache_on_disk
