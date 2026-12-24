@@ -424,11 +424,20 @@ fn need_pre_lto_bitcode_for_incr_comp(sess: &Session) -> bool {
     }
 }
 
+/// This crate's G2 stages as codegen outputs: rlib member objects, and inputs to the crate's own
+/// thin or fat LTO.
+pub(crate) struct MeasurementStages<B: WriteBackendMethods> {
+    pub(crate) objects: Vec<CompiledModule>,
+    pub(crate) fat_lto: Vec<FatLtoInput<B>>,
+    pub(crate) thin_lto: Vec<ThinLtoInput<B>>,
+}
+
 pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
     backend: B,
     tcx: TyCtxt<'_>,
     allocator_module: Option<ModuleCodegen<B::Module>>,
     measurement_data: Option<CompiledModule>,
+    measurement_stages: MeasurementStages<B>,
 ) -> OngoingCodegen<B> {
     let (coordinator_send, coordinator_receive) = channel();
 
@@ -450,11 +459,16 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
         Arc::new(allocator_config),
         allocator_module,
         coordinator_send.clone(),
+        measurement_stages.fat_lto,
+        measurement_stages.thin_lto,
     );
 
     OngoingCodegen {
         backend,
-        measurement_data,
+        measurement_objects: measurement_data
+            .into_iter()
+            .chain(measurement_stages.objects)
+            .collect(),
 
         codegen_worker_receive,
         shared_emitter_main,
@@ -1308,6 +1322,8 @@ fn start_executing_work<B: WriteBackendMethods>(
     allocator_config: Arc<ModuleConfig>,
     mut allocator_module: Option<ModuleCodegen<B::Module>>,
     coordinator_send: Sender<Message<B>>,
+    stage_fat_lto: Vec<FatLtoInput<B>>,
+    stage_thin_lto: Vec<ThinLtoInput<B>>,
 ) -> thread::JoinHandle<Result<MaybeLtoModules<B>, ()>> {
     let sess = tcx.sess;
     let prof = sess.prof.clone();
@@ -1484,8 +1500,8 @@ fn start_executing_work<B: WriteBackendMethods>(
         // This is where we collect codegen units that have gone all the way
         // through codegen and LLVM.
         let mut compiled_modules = vec![];
-        let mut needs_fat_lto = Vec::new();
-        let mut needs_thin_lto = Vec::new();
+        let mut needs_fat_lto = stage_fat_lto;
+        let mut needs_thin_lto = stage_thin_lto;
         let mut lto_import_only_modules = Vec::new();
 
         /// Possible state transitions:
@@ -2150,8 +2166,9 @@ impl<B: WriteBackendMethods> Drop for Coordinator<B> {
 
 pub struct OngoingCodegen<B: WriteBackendMethods> {
     backend: B,
-    /// The object defining this crate's measured values, linked beside the LTO output.
-    measurement_data: Option<CompiledModule>,
+    /// The object defining this crate's measured values, linked beside the LTO output, and the
+    /// rlib member objects carrying its G2 stages.
+    measurement_objects: Vec<CompiledModule>,
     output_filenames: Arc<OutputFilenames>,
     // Field order below is intended to terminate the coordinator thread before two fields below
     // drop and prematurely close channels used by coordinator thread. See `Coordinator`'s
@@ -2239,7 +2256,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
 
         let mut compiled_modules =
             compiled_modules.expect("fatal error emitted but not sent to SharedEmitter");
-        compiled_modules.modules.extend(self.measurement_data);
+        compiled_modules.modules.extend(self.measurement_objects);
 
         // Regardless of what order these modules completed in, report them to
         // the backend in the same order every time to ensure that we're handing

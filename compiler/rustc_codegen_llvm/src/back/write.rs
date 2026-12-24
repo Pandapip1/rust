@@ -74,7 +74,7 @@ pub(crate) fn write_measurement_data<'tcx>(
     Some(module.into_compiled_module(true, false, false, false, false, outputs))
 }
 
-fn write_output_file<'ll>(
+pub(crate) fn write_output_file<'ll>(
     dcx: DiagCtxtHandle<'_>,
     target: &'ll llvm::TargetMachine,
     no_builtins: bool,
@@ -1264,7 +1264,7 @@ pub(crate) fn bitcode_section_name(cgcx: &CodegenContext) -> &'static CStr {
 }
 
 /// Embed the bitcode of an LLVM module for LTO in the LLVM module itself.
-fn embed_bitcode(
+pub(crate) fn embed_bitcode(
     cgcx: &CodegenContext,
     llcx: &llvm::Context,
     llmod: &llvm::Module,

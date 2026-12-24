@@ -6,13 +6,13 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rustc_codegen_ssa::ModuleKind;
 use rustc_codegen_ssa::back::lto::SerializedModule;
 use rustc_codegen_ssa::back::write::{
     CodegenContext, ModuleConfig, SharedEmitter, ThinLtoInput, codegen_context,
 };
 use rustc_codegen_ssa::measurement::MeasurementPlacement;
 use rustc_codegen_ssa::traits::WriteBackendMethods;
+use rustc_codegen_ssa::{CompiledModule, ModuleCodegen, ModuleKind};
 use rustc_data_structures::fingerprint::Fingerprint;
 use rustc_data_structures::stable_hash::StableHasher;
 use rustc_errors::{DiagCtxt, ErrorGuaranteed, FatalError, catch_fatal_errors};
@@ -22,10 +22,40 @@ use rustc_middle::mir::OUTERMOST_SOURCE_SCOPE;
 use rustc_middle::mir::measurement::{instance_id, region_id};
 use rustc_middle::mono::{CodegenUnit, CodegenUnitNameBuilder, MonoItem, MonoItemData, Visibility};
 use rustc_middle::ty::{Instance, TyCtxt};
-use rustc_session::config::Lto;
+use rustc_session::config::{Lto, OutputType};
 
 use super::lto::{self, ModuleBuffer};
-use crate::{LlvmCodegenBackend, base, llvm};
+use crate::{LlvmCodegenBackend, ModuleLlvm, base, llvm};
+
+/// An object whose only content is the stage's bitcode in the bitcode section, for an rlib
+/// member: the final LTO loads it as a pre-optimized module.
+pub(crate) fn measurement_stage_object<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    instance: Instance<'tcx>,
+    stage: &MeasurementStage,
+) -> CompiledModule {
+    let name = CodegenUnitNameBuilder::measurement_stage_name(tcx, instance).to_string();
+    let module = ModuleLlvm::new(tcx, &name);
+    let no_builtins = tcx.sess.target.no_builtins || rustc_hir::find_attr!(tcx, crate, NoBuiltins);
+    let config = Arc::new(ModuleConfig::new(ModuleKind::Regular, tcx, no_builtins));
+    let cgcx = codegen_context(tcx, config, MeasurementPlacement::unplaced(tcx.sess), None);
+    super::write::embed_bitcode(&cgcx, module.llcx, module.llmod(), &stage.snapshot.bitcode);
+    let outputs = tcx.output_filenames(());
+    let object = outputs.temp_path_for_cgu(OutputType::Object, &name);
+    super::write::write_output_file(
+        tcx.dcx(),
+        module.tm.raw(),
+        no_builtins,
+        module.llmod(),
+        &object,
+        None,
+        llvm::FileType::ObjectFile,
+        &tcx.prof,
+        tcx.sess.verify_llvm_ir(),
+    );
+    ModuleCodegen::new_regular(name, module)
+        .into_compiled_module(true, false, false, false, false, outputs)
+}
 
 pub(crate) fn measurement_stage<'tcx>(
     tcx: TyCtxt<'tcx>,

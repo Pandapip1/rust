@@ -42,9 +42,11 @@ use tracing::{debug, info};
 
 use crate::assert_module_sources::CguReuse;
 use crate::back::link::are_upstream_rust_objects_already_included;
+use crate::back::lto::SerializedModule;
 use crate::back::write::{
-    ComputedLtoType, OngoingCodegen, compute_per_cgu_lto_type, start_async_codegen,
-    submit_codegened_module_to_llvm, submit_post_lto_module_to_llvm, submit_pre_lto_module_to_llvm,
+    ComputedLtoType, FatLtoInput, MeasurementStages, OngoingCodegen, ThinLtoInput,
+    compute_per_cgu_lto_type, start_async_codegen, submit_codegened_module_to_llvm,
+    submit_post_lto_module_to_llvm, submit_pre_lto_module_to_llvm,
 };
 use crate::common::{self, IntPredicate, RealPredicate, TypeKind};
 use crate::meth::load_vtable;
@@ -774,8 +776,16 @@ pub fn codegen_crate<
         .sess
         .time("write_measurement_data", || measurement_data(&backend, tcx, measurement_reads));
 
-    let ongoing_codegen =
-        start_async_codegen(backend.clone(), tcx, allocator_module, measurement_data);
+    let measurement_stages =
+        tcx.sess.time("write_measurement_stages", || measurement_stages(&backend, tcx));
+
+    let ongoing_codegen = start_async_codegen(
+        backend.clone(),
+        tcx,
+        allocator_module,
+        measurement_data,
+        measurement_stages,
+    );
 
     // For better throughput during parallel processing by LLVM, we used to sort
     // CGUs largest to smallest. This would lead to better thread utilization
@@ -936,6 +946,85 @@ fn measurement_data<'tcx, B: CodegenBackend>(
         .collect();
     tcx.dcx().abort_if_errors();
     backend.write_measurement_data(tcx, &values)
+}
+
+/// Where this crate's G2 stages go. An rlib carries each one as a member object with its bitcode
+/// embedded; a linked artifact feeds them to its own thin or fat LTO as pre-optimized modules.
+/// Linking without thin or fat LTO any crate that has stages, this one or an upstream one, is an
+/// error, as is an rlib with stages built without embedded bitcode.
+fn measurement_stages<'tcx, B: CodegenBackend + WriteBackendMethods>(
+    backend: &B,
+    tcx: TyCtxt<'tcx>,
+) -> MeasurementStages<B> {
+    let sess = tcx.sess;
+    let stages: Vec<_> = tcx
+        .collect_and_partition_mono_items(())
+        .measurement_stages()
+        .filter_map(|instance| Some((instance, tcx.measurement_stage(instance).ok()?)))
+        .collect();
+    tcx.dcx().abort_if_errors();
+
+    let crate_types = tcx.crate_types();
+    let rlib = crate_types.contains(&CrateType::Rlib);
+    let links = crate_types.iter().any(|crate_type| *crate_type != CrateType::Rlib);
+    let lto = compute_per_cgu_lto_type(
+        &sess.lto(),
+        sess.opts.cg.linker_plugin_lto.enabled(),
+        crate_types,
+    );
+    let lto = match (sess.lto(), lto) {
+        (config::Lto::Fat, ComputedLtoType::Fat) => ComputedLtoType::Fat,
+        (config::Lto::Thin, ComputedLtoType::Thin) => ComputedLtoType::Thin,
+        _ => ComputedLtoType::No,
+    };
+    if links && matches!(lto, ComputedLtoType::No) {
+        let lto_owners = iter::once(LOCAL_CRATE).filter(|_| !stages.is_empty()).chain(
+            tcx.crates(()).iter().copied().filter(|&cnum| tcx.crate_has_measurement_stages(cnum)),
+        );
+        for cnum in lto_owners {
+            tcx.dcx().err(format!(
+                "crate `{}` has G2 measurement stages, which enter the final LTO as pre-optimized \
+                 modules; linking it needs `-C lto=thin` or `-C lto=fat`",
+                tcx.crate_name(cnum),
+            ));
+        }
+    }
+    if rlib && !stages.is_empty() && !sess.opts.cg.embed_bitcode {
+        tcx.dcx().err(format!(
+            "crate `{}` has G2 measurement stages, so its rlib needs `-C embed-bitcode=yes`: the \
+             final LTO reads the crate's bitcode",
+            tcx.crate_name(LOCAL_CRATE),
+        ));
+    }
+    tcx.dcx().abort_if_errors();
+
+    let mut out =
+        MeasurementStages { objects: Vec::new(), fat_lto: Vec::new(), thin_lto: Vec::new() };
+    for (instance, stage) in stages {
+        let name = CodegenUnitNameBuilder::measurement_stage_name(tcx, instance).to_string();
+        if rlib {
+            out.objects.push(backend.write_measurement_stage(tcx, instance, stage));
+        }
+        match lto {
+            ComputedLtoType::Fat => {
+                let bitcode_path =
+                    tcx.output_filenames(()).temp_path_for_cgu(config::OutputType::Bitcode, &name);
+                if let Err(error) = std::fs::write(&bitcode_path, &stage.snapshot.bitcode) {
+                    tcx.dcx().fatal(format!(
+                        "writing the G2 stage bitcode of `{instance}` to {}: {error}",
+                        bitcode_path.display(),
+                    ));
+                }
+                out.fat_lto.push(FatLtoInput::Serialized { name, bitcode_path });
+            }
+            ComputedLtoType::Thin => out.thin_lto.push(ThinLtoInput::Red {
+                name,
+                buffer: SerializedModule::FromRlib(stage.snapshot.bitcode.clone()),
+            }),
+            ComputedLtoType::No => {}
+        }
+    }
+    out
 }
 
 /// Returns whether a call from the current crate to the [`Instance`] would produce a call

@@ -429,6 +429,15 @@ impl CodegenBackend for DummyCodegenBackend {
         tcx.dcx().fatal("writing measurement data requires an object-emitting codegen backend")
     }
 
+    fn write_measurement_stage<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        instance: rustc_middle::ty::Instance<'tcx>,
+        _stage: &rustc_middle::middle::measurement::MeasurementStage,
+    ) -> rustc_codegen_ssa::CompiledModule {
+        tcx.dcx().fatal(format!("the G2 stage of `{instance}` needs the LLVM codegen backend"))
+    }
+
     fn codegen_crate<'tcx>(&self, _tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
         Box::new(CompiledModules { modules: vec![], allocator_module: None })
     }

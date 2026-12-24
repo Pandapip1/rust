@@ -302,6 +302,15 @@ impl CodegenBackend for GccCodegenBackend {
         )
     }
 
+    fn write_measurement_stage<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        instance: rustc_middle::ty::Instance<'tcx>,
+        _stage: &rustc_middle::middle::measurement::MeasurementStage,
+    ) -> rustc_codegen_ssa::CompiledModule {
+        tcx.dcx().fatal(format!("the G2 stage of `{instance}` needs the LLVM codegen backend"))
+    }
+
     fn codegen_crate(&self, tcx: TyCtxt<'_>) -> Box<dyn Any> {
         Box::new(codegen_crate(self.clone(), tcx))
     }

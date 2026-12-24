@@ -121,6 +121,15 @@ pub trait CodegenBackend {
         values: &[(rustc_middle::mir::MeasurementKey<'tcx>, rustc_middle::mir::ConstAlloc<'tcx>)],
     ) -> Option<crate::CompiledModule>;
 
+    /// An rlib member object holding the G2 stage of `instance` as embedded bitcode, so that a
+    /// final thin or fat LTO reads it from the rlib like the crate's other modules.
+    fn write_measurement_stage<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        instance: rustc_middle::ty::Instance<'tcx>,
+        stage: &rustc_middle::middle::measurement::MeasurementStage,
+    ) -> crate::CompiledModule;
+
     fn codegen_crate<'tcx>(&self, tcx: TyCtxt<'tcx>) -> Box<dyn Any>;
 
     /// This is called on the returned `Box<dyn Any>` from [`codegen_crate`](Self::codegen_crate)

@@ -1505,6 +1505,11 @@ fn dump_mono_items_stats<'tcx>(
 pub(crate) fn provide(providers: &mut Providers) {
     providers.queries.collect_and_partition_mono_items = collect_and_partition_mono_items;
 
+    providers.queries.crate_has_measurement_stages = |tcx, _: rustc_middle::query::LocalCrate| {
+        tcx.sess.opts.output_types.should_codegen()
+            && !tcx.collect_and_partition_mono_items(()).measurement_reads.is_empty()
+    };
+
     providers.queries.is_codegened_item =
         |tcx, def_id| tcx.collect_and_partition_mono_items(()).all_mono_items.contains(&def_id);
 

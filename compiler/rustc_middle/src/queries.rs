@@ -2407,6 +2407,11 @@ rustc_queries! {
         separate_provide_extern
     }
 
+    query crate_has_measurement_stages(_: CrateNum) -> bool {
+        desc { "checking whether a crate carries G2 measurement stages" }
+        separate_provide_extern
+    }
+
     query trait_impls_in_crate(_: CrateNum) -> &'tcx [DefId] {
         desc { "fetching all trait impls in a crate" }
         separate_provide_extern

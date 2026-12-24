@@ -408,6 +408,15 @@ impl CodegenBackend for LlvmCodegenBackend {
         back::write::write_measurement_data(tcx, values)
     }
 
+    fn write_measurement_stage<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        instance: rustc_middle::ty::Instance<'tcx>,
+        stage: &rustc_middle::middle::measurement::MeasurementStage,
+    ) -> rustc_codegen_ssa::CompiledModule {
+        back::stage::measurement_stage_object(tcx, instance, stage)
+    }
+
     fn codegen_crate<'tcx>(&self, tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
         use rustc_session::config::Offload;
 
