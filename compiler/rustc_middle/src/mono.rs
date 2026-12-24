@@ -340,8 +340,9 @@ impl ToStableHashKey for MonoItem<'_> {
 pub struct MonoItemPartitions<'tcx> {
     pub codegen_units: &'tcx [CodegenUnit<'tcx>],
     pub all_mono_items: &'tcx DefIdSet,
-    /// Every measured value a collected body reads whose owner is this crate, in collection
-    /// order. Each target has a G2 stage; the codegen units only declare it.
+    /// Every measured value this crate owns, in collection order: the reads of collected bodies
+    /// and the value-provider declarations of the functions it codegens. Each target has a G2
+    /// stage; the codegen units only declare it.
     pub measurement_reads: &'tcx [MeasurementRead<'tcx>],
 }
 

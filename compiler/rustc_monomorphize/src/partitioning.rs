@@ -103,7 +103,8 @@ use rustc_data_structures::fx::{FxHashSet, FxIndexMap, FxIndexSet};
 use rustc_data_structures::sync::par_join;
 use rustc_data_structures::unord::{UnordMap, UnordSet};
 use rustc_hir::attrs::lang_items::LangItem;
-use rustc_hir::attrs::{InlineAttr, Linkage};
+use rustc_hir::attrs::{InlineAttr, Linkage, MeasurementProviderKind};
+use rustc_hir::find_attr;
 use rustc_hir::def::DefKind;
 use rustc_hir::def_id::{DefId, DefIdSet, LOCAL_CRATE};
 use rustc_hir::definitions::DefPathDataName;
@@ -112,14 +113,17 @@ use rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrFlags;
 use rustc_middle::middle::exported_symbols::{SymbolExportInfo, SymbolExportLevel};
 use rustc_middle::mir::visit::Visitor;
 use rustc_middle::mir::{
-    self, Body, ConstOperand, Location, MeasurementKey, Promoted, Rvalue, StatementKind,
+    self, Body, ConstOperand, Location, MeasurementKey, OUTERMOST_SOURCE_SCOPE, Promoted, Rvalue,
+    StatementKind,
 };
 use rustc_middle::mono::{
     CodegenUnit, CodegenUnitNameBuilder, InstantiationMode, MeasurementRead, MonoItem,
     MonoItemData, MonoItemPartitions, Visibility,
 };
 use rustc_middle::ty::print::{characteristic_def_id_of_type, with_no_trimmed_paths};
-use rustc_middle::ty::{self, Instance, InstanceKind, ShimKind, TyCtxt, TypeFoldable};
+use rustc_middle::ty::{
+    self, Instance, InstanceKind, ShimKind, Ty, TyCtxt, TypeFoldable, Unnormalized,
+};
 use rustc_middle::util::Providers;
 use rustc_session::CodegenUnits;
 use rustc_session::config::{DumpMonoStatsFormat, SwitchWithOptPath};
@@ -1309,7 +1313,10 @@ fn measurement_reads<'tcx>(
     let mut reads = ReadCollector { tcx, reads: FxIndexMap::default(), seen: FxHashSet::default() };
     for item in items {
         match *item {
-            MonoItem::Fn(instance) => reads.walk(instance, tcx.instance_mir(instance.def)),
+            MonoItem::Fn(instance) => {
+                reads.walk(instance, tcx.instance_mir(instance.def));
+                reads.declare(instance);
+            }
             MonoItem::Static(def_id) => {
                 reads.walk(Instance::mono(tcx, def_id), tcx.mir_for_ctfe(def_id))
             }
@@ -1328,6 +1335,28 @@ struct ReadCollector<'tcx> {
 impl<'tcx> ReadCollector<'tcx> {
     fn walk(&mut self, instance: Instance<'tcx>, body: &'tcx Body<'tcx>) {
         BodyReads { cx: self, instance, body }.visit_body(body);
+    }
+
+    /// Every value-provider declaration on `instance` itself, read here or not: downstream
+    /// crates read it at runtime through the data symbol this crate defines (F1).
+    fn declare(&mut self, instance: Instance<'tcx>) {
+        let tcx = self.tcx;
+        let Ok(declarations) = tcx.measurement_declarations(instance) else { return };
+        for declaration in declarations.iter().filter(|decl| decl.root == OUTERMOST_SOURCE_SCOPE) {
+            let key = declaration.key;
+            let ty::Adt(provider, _) = *key.provider.kind() else { continue };
+            if !find_attr!(tcx, provider.did(), Measurement(MeasurementProviderKind::Value))
+                || key.owner(tcx) != LOCAL_CRATE
+            {
+                continue;
+            }
+            let result = tcx.require_lang_item(LangItem::MeasurementResult, declaration.span);
+            let result = tcx.normalize_erasing_regions(
+                ty::TypingEnv::fully_monomorphized(),
+                Unnormalized::new(Ty::new_projection(tcx, ty::IsRigid::No, result, [key.provider])),
+            );
+            self.reads.entry(key).or_insert(MeasurementRead { key, result, span: declaration.span });
+        }
     }
 }
 
