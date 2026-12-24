@@ -169,7 +169,6 @@ fn emit_module(
         bytecode: None,
         assembly: None,
         llvm_ir: None,
-        measurement_ir: None,
         links_from_incr_cache: Vec::new(),
     })
 }

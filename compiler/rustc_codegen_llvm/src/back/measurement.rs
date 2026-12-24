@@ -4,40 +4,7 @@ use std::num::NonZeroU64;
 
 use crate::llvm;
 
-use rustc_codegen_ssa::measurement::{FunctionCosts, InstructionCosts, IrObservations, Observed, Snapshot};
-
-pub(crate) struct Observer<'a> {
-    plan: &'a rustc_codegen_ssa::measurement::CapturePlan,
-    artifacts: IrObservations,
-}
-
-impl<'a> Observer<'a> {
-    pub(crate) fn new(plan: &'a rustc_codegen_ssa::measurement::CapturePlan) -> Self {
-        Self {
-            plan,
-            artifacts: IrObservations {
-                requested_optimized: plan.optimized.clone(),
-                ..IrObservations::default()
-            },
-        }
-    }
-
-    pub(crate) fn optimized(&mut self, module: &llvm::Module) -> Result<(), String> {
-        if self.plan.optimized.is_empty() {
-            return Ok(());
-        }
-        self.artifacts.optimized = Observed::Complete(None);
-        let origins = matching_origins(module, &self.plan.optimized)?;
-        if !origins.is_empty() {
-            self.artifacts.optimized = Observed::Complete(Some(capture(module, origins)?));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn finish(self) -> IrObservations {
-        self.artifacts
-    }
-}
+use rustc_codegen_ssa::measurement::{FunctionCosts, InstructionCosts, Snapshot};
 
 fn matching_origins(
     module: &llvm::Module,

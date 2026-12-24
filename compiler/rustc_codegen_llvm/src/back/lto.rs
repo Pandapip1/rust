@@ -538,7 +538,6 @@ fn thin_lto(
                 &data,
                 &thin_modules,
                 &module_names,
-                &cgcx.measurement_plan,
                 &cgcx.measurement_placement,
             );
             (Some(path), prev, curr)
@@ -897,31 +896,16 @@ impl ThinLTOKeysMap {
         data: &ThinData,
         modules: &[llvm::ThinLTOModule],
         names: &[CString],
-        plans: &rustc_codegen_ssa::measurement::SourcePlans,
         placement: &rustc_codegen_ssa::measurement::MeasurementPlacement,
     ) -> Self {
-        use std::collections::BTreeSet;
-        use std::ffi::c_void;
-        unsafe extern "C" fn collect(raw: *mut c_void, bytes: *const u8, len: usize) {
-            let inputs = unsafe { &mut *raw.cast::<BTreeSet<Vec<u8>>>() };
-            inputs.insert(unsafe { std::slice::from_raw_parts(bytes, len) }.to_vec());
-        }
         let keys = iter::zip(modules, names)
             .map(|(module, name)| {
                 let key = build_string(|rust_str| unsafe {
                     llvm::LLVMRustComputeLTOCacheKey(rust_str, module.identifier, data.0);
                 })
                 .expect("Invalid ThinLTO module key");
-                let mut inputs = BTreeSet::new();
-                unsafe { llvm::LLVMRustVisitThinLTOInputs(
-                    module.identifier, data.0, std::ptr::from_mut(&mut inputs).cast(), collect,
-                ) };
                 let reached = data.1.module_reach(data.0, module.identifier);
-                let key = format!(
-                    "{key}.{:032x}.{:032x}",
-                    plans.import_key(&inputs),
-                    placement.module_key(&reached),
-                );
+                let key = format!("{key}.{:032x}", placement.module_key(&reached));
                 (module_name_to_str(name).to_string(), key)
             })
             .collect();

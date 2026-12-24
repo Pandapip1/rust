@@ -23,19 +23,6 @@ pub fn is_workspace_crate(tcx: TyCtxt<'_>, cnum: CrateNum) -> bool {
     })
 }
 
-#[derive(Debug, Default, Encodable, Decodable)]
-pub struct IrObservations {
-    pub requested_optimized: BTreeSet<(u128, u128)>,
-    pub optimized: Observed<Option<Snapshot>>,
-}
-
-#[derive(Debug, Default, Encodable, Decodable)]
-pub enum Observed<T> {
-    #[default]
-    NotReached,
-    Complete(T),
-}
-
 #[derive(Debug, Encodable, Decodable)]
 pub struct Snapshot {
     pub module_identifier: Vec<u8>,
@@ -57,21 +44,6 @@ pub struct InstructionCosts {
     pub denominator: NonZeroU64,
 }
 
-
-
-impl IrObservations {
-    pub fn snapshots_for(&self, origin: (u128, u128)) -> Result<Vec<&Snapshot>, &'static str> {
-        if !self.requested_optimized.contains(&origin) {
-            return Err("this region was not included in the observation request");
-        }
-        match &self.optimized {
-            Observed::Complete(snapshot) => {
-                Ok(snapshot.iter().filter(|snapshot| snapshot.origins.contains(&origin)).collect())
-            }
-            Observed::NotReached => Err("the optimized post-LTO IR stage has not completed"),
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, StableHash)]
 pub enum MeasurementStaticKind {

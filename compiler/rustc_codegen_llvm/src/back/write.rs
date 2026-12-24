@@ -1020,7 +1020,6 @@ pub(crate) fn codegen(
     config: &ModuleConfig,
     stage: CodegenStage<'_>,
 ) -> CompiledModule {
-    let mut observer = super::measurement::Observer::new(&cgcx.measurement_plan.all);
     let _timer = prof.generic_activity_with_arg("LLVM_module_codegen", &*module.name);
 
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
@@ -1037,10 +1036,6 @@ pub(crate) fn codegen(
             &module,
             CodegenDiagnosticsStage::Codegen,
         );
-
-        if !cgcx.use_linker_plugin_lto || matches!(config.emit_obj, EmitObj::ObjectCode(_)) {
-            observer.optimized(llmod).unwrap_or_else(|error| dcx.fatal(error));
-        }
 
         if let CodegenStage::PostLto(reach) = stage {
             super::placement::place(cgcx, llmod, reach).unwrap_or_else(|error| dcx.fatal(error));
@@ -1225,26 +1220,14 @@ pub(crate) fn codegen(
         && cgcx.target_can_use_split_dwarf
         && cgcx.split_debuginfo != SplitDebuginfo::Off
         && cgcx.split_dwarf_kind == SplitDwarfKind::Split;
-    let observations = observer.finish();
-    let observation_file = if !cgcx.measurement_plan.all.optimized.is_empty() {
-        let path = cgcx.output_filenames.temp_path_ext_for_cgu("measurement-ir", &module.name);
-        rustc_codegen_ssa::measurement::write_observations(&path, &observations).unwrap_or_else(|error| {
-            dcx.fatal(format!("writing measurement observations to {}: {error}", path.display()))
-        });
-        Some(path)
-    } else {
-        None
-    };
-    let mut compiled = module.into_compiled_module(
+    module.into_compiled_module(
         config.emit_obj != EmitObj::None,
         dwarf_object_emitted,
         config.emit_bc,
         config.emit_asm,
         config.emit_ir,
         &cgcx.output_filenames,
-    );
-    compiled.measurement_ir = observation_file;
-    compiled
+    )
 }
 
 fn create_section_with_flags_asm(section_name: &str, section_flags: &str, data: &[u8]) -> Vec<u8> {

@@ -2686,10 +2686,6 @@ unsafe extern "C" {
         bytecode_len: usize,
     ) -> bool;
     pub(crate) fn LLVMRustLinkerFree<'a>(linker: &'a mut Linker<'a>);
-    pub(crate) fn LLVMRustVisitThinLTOInputs(
-        module: *const c_char, data: &ThinLTOData, context: *mut c_void,
-        visit: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-    );
     pub(crate) fn LLVMRustComputeLTOCacheKey(
         key_out: &RustString,
         mod_id: *const c_char,

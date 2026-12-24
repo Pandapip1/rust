@@ -325,7 +325,6 @@ pub type TargetMachineFactoryFn<B> = Arc<
 /// Additional resources used by optimize_and_codegen (not module specific)
 #[derive(Clone, Encodable, Decodable)]
 pub struct CodegenContext {
-    pub measurement_plan: Arc<crate::measurement::SourcePlans>,
     pub measurement_placement: Arc<crate::measurement::MeasurementPlacement>,
     // Resources needed when running LTO
     pub lto: Lto,
@@ -490,9 +489,6 @@ fn copy_all_cgu_workproducts_to_incr_comp_cache_dir(
         }
         if let Some(dwarf_object_file_path) = &module.dwarf_object {
             files.push(("dwo", dwarf_object_file_path.as_path()));
-        }
-        if let Some(path) = &module.measurement_ir {
-            files.push(("measurement-ir", path.as_path()));
         }
         if let Some(path) = &module.assembly {
             files.push((OutputType::Assembly.extension(), path.as_path()));
@@ -941,11 +937,6 @@ fn execute_copy_from_cache_work_item(
             load_from_incr_comp_dir(dwarf_obj_out, saved_dwarf_object_file)
         });
 
-    let measurement_ir = module.source.saved_files.get("measurement-ir").and_then(|file| {
-        let path = cgcx.output_filenames.temp_path_ext_for_cgu("measurement-ir", &module.name);
-        load_from_incr_comp_dir(path, file)
-    });
-
     let mut load_from_incr_cache = |perform, output_type: OutputType| {
         if perform {
             let saved_file = module.source.saved_files.get(output_type.extension())?;
@@ -974,7 +965,6 @@ fn execute_copy_from_cache_work_item(
     }
 
     CompiledModule {
-        measurement_ir,
         links_from_incr_cache,
         kind: ModuleKind::Regular,
         name: module.name,
@@ -1306,12 +1296,9 @@ fn start_executing_work<B: WriteBackendMethods>(
         None
     };
 
-    let measurement_plan = crate::measurement::SourcePlans::collect(tcx)
-        .unwrap_or_else(|error| error.raise_fatal());
     let measurement_placement = crate::measurement::MeasurementPlacement::collect(tcx)
         .unwrap_or_else(|error| error.raise_fatal());
     let cgcx = CodegenContext {
-        measurement_plan: Arc::new(measurement_plan),
         measurement_placement: Arc::new(measurement_placement),
         crate_types: tcx.crate_types().to_vec(),
         lto: sess.lto(),

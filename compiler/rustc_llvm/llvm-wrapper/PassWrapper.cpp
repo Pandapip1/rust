@@ -1998,17 +1998,6 @@ extern "C" LLVMModuleRef LLVMRustParseBitcodeForLTO(LLVMContextRef Context,
 // of access globals, etc).
 // The precise details are determined by LLVM in `computeLTOCacheKey`, which is
 // used during the normal linker-plugin incremental thin-LTO process.
-extern "C" void LLVMRustVisitThinLTOInputs(
-    const char *ModId, LLVMRustThinLTOData *Data, void *Context,
-    void (*Visit)(void *, const uint8_t *, size_t)) {
-  auto Add = [&](StringRef Name) {
-    Visit(Context, reinterpret_cast<const uint8_t *>(Name.data()), Name.size());
-  };
-  Add(ModId);
-  for (StringRef Source : Data->ImportLists.lookup(ModId).getSourceModules())
-    Add(Source);
-}
-
 extern "C" void LLVMRustComputeLTOCacheKey(RustStringRef KeyOut,
                                            const char *ModId,
                                            LLVMRustThinLTOData *Data) {
