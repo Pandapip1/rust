@@ -142,8 +142,8 @@ impl WriteBackendMethods for LlvmCodegenBackend {
         exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<FatLtoInput<Self>>,
-    ) -> CompiledModule {
-        let mut module = back::lto::run_fat(
+    ) -> Vec<CompiledModule> {
+        let back::lto::FatLtoModules { merged: mut module, pre_optimized } = back::lto::run_fat(
             cgcx,
             &sess.prof,
             shared_emitter,
@@ -157,15 +157,27 @@ impl WriteBackendMethods for LlvmCodegenBackend {
         let dcx = dcx.handle();
         back::lto::run_pass_manager(cgcx, &sess.prof, dcx, &mut module, false);
 
-        let reach = back::placement::MeasurementReach::of_module(cgcx, module.module_llvm.llmod());
-        back::write::codegen(
-            cgcx,
-            &sess.prof,
-            shared_emitter,
-            module,
-            &cgcx.module_config,
-            back::write::CodegenStage::PostLto(&reach),
-        )
+        let llmods: Vec<&llvm::Module> = std::iter::once(&module)
+            .chain(&pre_optimized)
+            .map(|module| module.module_llvm.llmod())
+            .collect();
+        let reach =
+            back::placement::MeasurementReach::of_modules(cgcx, &llmods).unwrap_or_else(|| {
+                back::write::llvm_err(dcx, crate::diagnostics::LlvmError::MeasurementReach)
+            });
+        std::iter::once(module)
+            .chain(pre_optimized)
+            .map(|module| {
+                back::write::codegen(
+                    cgcx,
+                    &sess.prof,
+                    shared_emitter,
+                    module,
+                    &cgcx.module_config,
+                    back::write::CodegenStage::PostLto(&reach),
+                )
+            })
+            .collect()
     }
     fn run_thin_lto(
         cgcx: &CodegenContext,

@@ -2488,12 +2488,19 @@ unsafe extern "C" {
         Lens: *const size_t,
         Count: size_t,
     ) -> &'static mut MeasurementReach;
-    pub(crate) fn LLVMRustModuleMeasurementReach(
-        M: &Module,
+    pub(crate) fn LLVMRustModulesMeasurementReach(
+        Modules: *const &Module,
+        NumModules: size_t,
         Accumulators: *const *const c_char,
         Lens: *const size_t,
         Count: size_t,
-    ) -> &'static mut MeasurementReach;
+    ) -> Option<&'static mut MeasurementReach>;
+    pub(crate) fn LLVMRustModuleIsPreOptimized(M: &Module) -> bool;
+    pub(crate) fn LLVMRustBitcodeIsPreOptimized(
+        Data: *const c_char,
+        Len: size_t,
+        PreOptimized: &mut bool,
+    ) -> bool;
     pub(crate) fn LLVMRustMeasurementReaches(
         Reach: &MeasurementReach,
         Accumulator: size_t,

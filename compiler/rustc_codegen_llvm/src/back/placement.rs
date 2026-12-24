@@ -27,11 +27,18 @@ impl MeasurementReach {
         })
     }
 
-    pub(crate) fn of_module(cgcx: &CodegenContext, llmod: &llvm::Module) -> Self {
+    pub(crate) fn of_modules(cgcx: &CodegenContext, modules: &[&llvm::Module]) -> Option<Self> {
         let (names, lens) = accumulators(cgcx);
-        Self(unsafe {
-            llvm::LLVMRustModuleMeasurementReach(llmod, names.as_ptr(), lens.as_ptr(), names.len())
-        })
+        unsafe {
+            llvm::LLVMRustModulesMeasurementReach(
+                modules.as_ptr(),
+                modules.len(),
+                names.as_ptr(),
+                lens.as_ptr(),
+                names.len(),
+            )
+        }
+        .map(Self)
     }
 
     pub(crate) fn module_reach(

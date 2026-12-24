@@ -15,6 +15,7 @@
 #if LLVM_VERSION_GE(22, 0)
 #include "llvm/Analysis/RuntimeLibcallInfo.h"
 #endif
+#include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
 #include "llvm/Bitcode/BitcodeWriterPass.h"
 #include "llvm/CodeGen/CommandFlags.h"
@@ -1734,27 +1735,75 @@ LLVMRustThinLTOMeasurementReach(const LLVMRustThinLTOData *Data,
 }
 
 extern "C" LLVMRustMeasurementReach *
-LLVMRustModuleMeasurementReach(LLVMModuleRef M,
-                               const char *const *Accumulators,
-                               const size_t *Lens, size_t Count) {
+LLVMRustModulesMeasurementReach(const LLVMModuleRef *Modules, size_t NumModules,
+                                const char *const *Accumulators,
+                                const size_t *Lens, size_t Count) {
   if (Count == 0)
     return new LLVMRustMeasurementReach();
-  Module &Mod = *unwrap(M);
-  {
-    ModuleAnalysisManager MAM;
-    PassBuilder PB;
-    PB.registerModuleAnalyses(MAM);
-    ModulePassManager MPM;
-    MPM.addPass(AssignGUIDPass());
-    MPM.run(Mod, MAM);
-  }
-  ProfileSummaryInfo PSI(Mod);
-  ModuleSummaryIndex Index = buildModuleSummaryIndex(Mod, nullptr, &PSI);
+  ModuleSummaryIndex Combined(/*HaveGVs=*/false);
   SmallVector<GlobalValue::GUID> Exported;
-  for (const Function &F : Mod)
-    if (!F.isDeclaration() && !F.hasLocalLinkage())
-      Exported.push_back(F.getGUID());
-  return computeMeasurementReach(Index, Accumulators, Lens, Count, Exported);
+  for (size_t I = 0; I < NumModules; I++) {
+    Module &Mod = *unwrap(Modules[I]);
+    {
+      ModuleAnalysisManager MAM;
+      PassBuilder PB;
+      PB.registerModuleAnalyses(MAM);
+      ModulePassManager MPM;
+      MPM.addPass(AssignGUIDPass());
+      MPM.run(Mod, MAM);
+    }
+    ProfileSummaryInfo PSI(Mod);
+    ModuleSummaryIndex Index = buildModuleSummaryIndex(Mod, nullptr, &PSI);
+    SmallVector<char, 0> Buffer;
+    {
+      raw_svector_ostream OS(Buffer);
+      WriteBitcodeToFile(Mod, OS, false, &Index);
+    }
+    MemoryBufferRef Ref(StringRef(Buffer.data(), Buffer.size()),
+                        Mod.getModuleIdentifier());
+    Expected<std::vector<BitcodeModule>> Read = getBitcodeModuleList(Ref);
+    if (!Read) {
+      LLVMRustSetLastError(toString(Read.takeError()).c_str());
+      return nullptr;
+    }
+    if (Read->size() != 1) {
+      LLVMRustSetLastError(("module " + Mod.getModuleIdentifier() +
+                            " serialized to " + std::to_string(Read->size()) +
+                            " bitcode modules")
+                               .c_str());
+      return nullptr;
+    }
+    if (Error E = Read->front().readSummary(Combined,
+                                            Mod.getModuleIdentifier())) {
+      LLVMRustSetLastError(toString(std::move(E)).c_str());
+      return nullptr;
+    }
+    for (const Function &F : Mod)
+      if (!F.isDeclaration() && !F.hasLocalLinkage())
+        Exported.push_back(F.getGUID());
+  }
+  return computeMeasurementReach(Combined, Accumulators, Lens, Count, Exported);
+}
+
+extern "C" bool LLVMRustModuleIsPreOptimized(LLVMModuleRef M) {
+  return unwrap(M)->isPreOptimized();
+}
+
+extern "C" bool LLVMRustBitcodeIsPreOptimized(const char *Data, size_t Len,
+                                              bool *PreOptimized) {
+  LLVMContext Context;
+  MemoryBufferRef Ref(StringRef(Data, Len), "");
+  Expected<std::unique_ptr<Module>> M = getLazyBitcodeModule(Ref, Context);
+  if (!M) {
+    LLVMRustSetLastError(toString(M.takeError()).c_str());
+    return false;
+  }
+  if (Error E = (*M)->materializeMetadata()) {
+    LLVMRustSetLastError(toString(std::move(E)).c_str());
+    return false;
+  }
+  *PreOptimized = (*M)->isPreOptimized();
+  return true;
 }
 
 extern "C" bool

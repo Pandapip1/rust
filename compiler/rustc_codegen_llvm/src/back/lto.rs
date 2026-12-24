@@ -160,7 +160,7 @@ pub(crate) fn run_fat(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     modules: Vec<FatLtoInput<LlvmCodegenBackend>>,
-) -> ModuleCodegen<ModuleLlvm> {
+) -> FatLtoModules {
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
     let dcx = dcx.handle();
     let (symbols_below_threshold, upstream_modules) =
@@ -212,7 +212,7 @@ fn fat_lto(
     modules: Vec<FatLtoInput<LlvmCodegenBackend>>,
     mut serialized_modules: Vec<(SerializedModule<ModuleBuffer>, CString)>,
     symbols_below_threshold: &[*const libc::c_char],
-) -> ModuleCodegen<ModuleLlvm> {
+) -> FatLtoModules {
     let _timer = prof.generic_activity("LLVM_fat_lto_build_monolithic_module");
     info!("going for a fat lto");
 
@@ -235,6 +235,47 @@ fn fat_lto(
             }
         }
     }
+
+    let mut pre_optimized = Vec::new();
+    let (kept, pre_optimized_in_memory): (Vec<_>, Vec<_>) =
+        in_memory.into_iter().partition(|module| unsafe {
+            !llvm::LLVMRustModuleIsPreOptimized(module.module_llvm.llmod())
+        });
+    in_memory = kept;
+    pre_optimized.extend(pre_optimized_in_memory);
+    let mut merged_serialized = Vec::new();
+    for (buffer, name) in serialized_modules {
+        let data = buffer.data();
+        let mut is_pre_optimized = false;
+        if unsafe {
+            !llvm::LLVMRustBitcodeIsPreOptimized(
+                data.as_ptr().cast(),
+                data.len(),
+                &mut is_pre_optimized,
+            )
+        } {
+            write::llvm_err(dcx, LlvmError::LoadBitcode { name })
+        }
+        if is_pre_optimized {
+            let llvm_module = ModuleLlvm::parse(cgcx, tm_factory.clone(), &name, data, dcx);
+            pre_optimized
+                .push(ModuleCodegen::new_regular(name.into_string().unwrap(), llvm_module));
+        } else {
+            merged_serialized.push((buffer, name));
+        }
+    }
+    serialized_modules = merged_serialized;
+    pre_optimized.sort_by(|a, b| a.name.cmp(&b.name));
+    let referenced_by_pre_optimized: Vec<CString> = pre_optimized
+        .iter()
+        .flat_map(|module| declared_symbols(module.module_llvm.llmod()))
+        .collect();
+    let symbols_below_threshold: Vec<*const libc::c_char> = symbols_below_threshold
+        .iter()
+        .copied()
+        .chain(referenced_by_pre_optimized.iter().map(|symbol| symbol.as_ptr()))
+        .collect();
+    let symbols_below_threshold = &symbols_below_threshold[..];
 
     // Find the "costliest" module and merge everything into that codegen unit.
     // All the other modules will be serialized and reparsed into the new
@@ -338,7 +379,26 @@ fn fat_lto(
         save_temp_bitcode(cgcx, &module, "lto.after-restriction");
     }
 
-    module
+    FatLtoModules { merged: module, pre_optimized }
+}
+
+pub(crate) struct FatLtoModules {
+    pub(crate) merged: ModuleCodegen<ModuleLlvm>,
+    pub(crate) pre_optimized: Vec<ModuleCodegen<ModuleLlvm>>,
+}
+
+fn declared_symbols(llmod: &llvm::Module) -> Vec<CString> {
+    let functions = iter::successors(unsafe { llvm::LLVMGetFirstFunction(llmod) }, |&f| unsafe {
+        llvm::LLVMGetNextFunction(f)
+    });
+    let globals = iter::successors(unsafe { llvm::LLVMGetFirstGlobal(llmod) }, |&g| unsafe {
+        llvm::LLVMGetNextGlobal(g)
+    });
+    functions
+        .chain(globals)
+        .filter(|&value| unsafe { llvm::LLVMIsDeclaration(value) }.is_true())
+        .map(|value| CString::new(llvm::get_value_name(value)).unwrap())
+        .collect()
 }
 
 /// Prepare "thin" LTO to get run on these modules.
@@ -783,7 +843,7 @@ pub(crate) fn optimize_and_codegen_thin_module(
         // `run_pass_manager` as the "fat" LTO above except that we tell it to
         // populate a thin-specific pass manager, which presumably LLVM treats a
         // little differently.
-        {
+        if unsafe { !llvm::LLVMRustModuleIsPreOptimized(llmod) } {
             info!("running thin lto passes over {}", module.name);
             run_pass_manager(cgcx, prof, dcx, &mut module, true);
             save_temp_bitcode(cgcx, &module, "thin-lto-after-pm");

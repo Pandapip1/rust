@@ -995,7 +995,7 @@ fn do_fat_lto<B: WriteBackendMethods>(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     needs_fat_lto: Vec<FatLtoInput<B>>,
-) -> CompiledModule {
+) -> Vec<CompiledModule> {
     let _timer = sess.prof.verbose_generic_activity("LLVM_fatlto");
 
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
@@ -2198,7 +2198,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                 );
 
                 CompiledModules {
-                    modules: vec![do_fat_lto(
+                    modules: do_fat_lto(
                         sess,
                         &cgcx,
                         shared_emitter,
@@ -2206,7 +2206,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                         &crate_info.exported_symbols_for_lto,
                         &crate_info.each_linked_rlib_file_for_lto,
                         needs_fat_lto,
-                    )],
+                    ),
                     allocator_module: None,
                 }
             }
