@@ -2794,6 +2794,16 @@ rustc_queries! {
         desc { "collecting the measurement stage of `{}`", key }
     }
 
+    /// The G2 stage of measured instance `key`: its module (`key` and every local item it uses)
+    /// through the thin-LTO pipeline with the upstream bitcode, frozen as pre-optimized. The
+    /// query result is the in-session stage cache.
+    query measurement_stage(key: ty::Instance<'tcx>) -> Result<&'tcx crate::middle::measurement::MeasurementStage, ErrorGuaranteed> {
+        desc { "building the measurement stage of `{}`", key }
+        arena_cache
+        eval_always
+        no_hash
+    }
+
     query size_estimate(key: ty::Instance<'tcx>) -> usize {
         desc { "estimating codegen size of `{}`", key }
         cache_on_disk

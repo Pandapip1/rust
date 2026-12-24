@@ -23,6 +23,15 @@ pub fn is_workspace_crate(tcx: TyCtxt<'_>, cnum: CrateNum) -> bool {
     })
 }
 
+/// A frozen G2 stage: the pre-optimized post-LTO module of one measured instance.
+#[derive(Debug)]
+pub struct MeasurementStage {
+    /// The module's bitcode (`snapshot.bitcode`) with its block costs.
+    pub snapshot: Snapshot,
+    /// SipHash-1-3 128 of `snapshot.bitcode`.
+    pub ir_hash: u128,
+}
+
 #[derive(Debug, Encodable, Decodable)]
 pub struct Snapshot {
     pub module_identifier: Vec<u8>,

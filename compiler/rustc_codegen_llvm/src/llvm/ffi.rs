@@ -2496,6 +2496,7 @@ unsafe extern "C" {
         Count: size_t,
     ) -> Option<&'static mut MeasurementReach>;
     pub(crate) fn LLVMRustModuleIsPreOptimized(M: &Module) -> bool;
+    pub(crate) fn LLVMRustModuleSetPreOptimized(M: &Module);
     pub(crate) fn LLVMRustBitcodeIsPreOptimized(
         Data: *const c_char,
         Len: size_t,

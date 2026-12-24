@@ -378,6 +378,10 @@ pub struct CodegenUnit<'tcx> {
     /// True if this is CGU is used to hold code coverage information for dead code,
     /// false otherwise.
     is_code_coverage_dead_code_cgu: bool,
+
+    /// The G2 measurement stage of one instance. Codegen inside a stage cannot ask the
+    /// partitioning, which itself depends on stages.
+    is_measurement_stage: bool,
 }
 
 /// Auxiliary info about a `MonoItem`.
@@ -433,7 +437,16 @@ impl<'tcx> CodegenUnit<'tcx> {
             size_estimate: 0,
             primary: false,
             is_code_coverage_dead_code_cgu: false,
+            is_measurement_stage: false,
         }
+    }
+
+    pub fn new_measurement_stage(name: Symbol) -> CodegenUnit<'tcx> {
+        CodegenUnit { is_measurement_stage: true, ..Self::new(name) }
+    }
+
+    pub fn is_measurement_stage(&self) -> bool {
+        self.is_measurement_stage
     }
 
     pub fn name(&self) -> Symbol {

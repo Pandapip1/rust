@@ -6,7 +6,7 @@ use crate::llvm;
 
 use rustc_codegen_ssa::measurement::{FunctionCosts, InstructionCosts, Snapshot};
 
-fn matching_origins(
+pub(crate) fn matching_origins(
     module: &llvm::Module,
     keys: &BTreeSet<(u128, u128)>,
 ) -> Result<BTreeSet<(u128, u128)>, String> {
@@ -36,7 +36,7 @@ fn matching_origins(
     Ok(selection.found)
 }
 
-fn capture(
+pub(crate) fn capture(
     module: &llvm::Module,
     origins: BTreeSet<(u128, u128)>,
 ) -> Result<Snapshot, String> {

@@ -772,7 +772,26 @@ pub(crate) fn optimize_and_codegen_thin_module(
 ) -> CompiledModule {
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
     let dcx = dcx.handle();
+    let module = optimize_thin_module(cgcx, prof, dcx, tm_factory, &thin_module);
+    codegen(
+        cgcx,
+        prof,
+        shared_emitter,
+        module,
+        &cgcx.module_config,
+        CodegenStage::PostLto(&thin_module.shared.data.1),
+    )
+}
 
+/// The thin-LTO half of a module's post-link work: import, internalize and the thin-LTO
+/// pipeline. The G2 measurement stage stops here; the final LTO goes on to `codegen`.
+pub(crate) fn optimize_thin_module(
+    cgcx: &CodegenContext,
+    prof: &SelfProfilerRef,
+    dcx: DiagCtxtHandle<'_>,
+    tm_factory: TargetMachineFactoryFn<LlvmCodegenBackend>,
+    thin_module: &ThinModule<LlvmCodegenBackend>,
+) -> ModuleCodegen<ModuleLlvm> {
     let module_name = &thin_module.shared.module_names[thin_module.idx];
 
     // Right now the implementation we've got only works over serialized
@@ -848,14 +867,7 @@ pub(crate) fn optimize_and_codegen_thin_module(
             save_temp_bitcode(cgcx, &module, "thin-lto-after-pm");
         }
     }
-    codegen(
-        cgcx,
-        prof,
-        shared_emitter,
-        module,
-        &cgcx.module_config,
-        CodegenStage::PostLto(&thin_module.shared.data.1),
-    )
+    module
 }
 
 /// Maps LLVM module identifiers to their corresponding LLVM LTO cache keys

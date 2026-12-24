@@ -37,7 +37,7 @@ impl MeasurementPlacement {
     }
 
     pub fn collect(tcx: TyCtxt<'_>) -> Result<Self, ErrorGuaranteed> {
-        use rustc_session::config::{CrateType, Lto, ProcMacroExecutionStrategy};
+        use rustc_session::config::{CrateType, Lto};
         let sess = tcx.sess;
         let mut providers = Vec::new();
         if tcx.crate_types().iter().any(|ty| !matches!(ty, CrateType::Rlib | CrateType::ProcMacro))
@@ -65,13 +65,19 @@ impl MeasurementPlacement {
                 return Err(guar);
             }
         }
-        Ok(Self {
-            providers,
+        Ok(Self { providers, ..Self::unplaced(sess) })
+    }
+
+    /// No provider places adds: a G2 stage module stays without them (P3).
+    pub fn unplaced(sess: &rustc_session::Session) -> Self {
+        use rustc_session::config::ProcMacroExecutionStrategy;
+        Self {
+            providers: Vec::new(),
             cross_thread: sess.opts.unstable_opts.proc_macro_execution_strategy
                 == ProcMacroExecutionStrategy::CrossThread,
             backtrace: sess.opts.unstable_opts.proc_macro_backtrace,
             tls_model: sess.tls_model(),
-        })
+        }
     }
 }
 

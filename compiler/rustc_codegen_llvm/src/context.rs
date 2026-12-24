@@ -584,6 +584,16 @@ pub(crate) unsafe fn create_module<'ll>(
 }
 
 impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
+    /// Whether this crate codegens `def_id`. Inside a G2 stage the partitioning cannot be asked
+    /// (it depends on the stages), so the stage answers with the collector's own rule.
+    pub(crate) fn is_codegened_item(&self, def_id: DefId) -> bool {
+        if self.codegen_unit.is_measurement_stage() {
+            self.tcx.should_codegen_locally(Instance::mono(self.tcx, def_id))
+        } else {
+            self.tcx.is_codegened_item(def_id)
+        }
+    }
+
     pub(crate) fn new(
         tcx: TyCtxt<'tcx>,
         codegen_unit: &'tcx CodegenUnit<'tcx>,

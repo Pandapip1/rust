@@ -469,7 +469,7 @@ impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
             def_id.is_local(),
             !self.tcx.is_foreign_item(def_id)
                 || fn_attrs.flags.contains(CodegenFnAttrFlags::EXTERNALLY_IMPLEMENTABLE_ITEM),
-            || self.tcx.is_codegened_item(def_id),
+            || self.is_codegened_item(def_id),
         );
 
         if self.use_dll_storage_attrs

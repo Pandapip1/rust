@@ -1789,6 +1789,10 @@ extern "C" bool LLVMRustModuleIsPreOptimized(LLVMModuleRef M) {
   return unwrap(M)->isPreOptimized();
 }
 
+extern "C" void LLVMRustModuleSetPreOptimized(LLVMModuleRef M) {
+  unwrap(M)->setPreOptimized();
+}
+
 extern "C" bool LLVMRustBitcodeIsPreOptimized(const char *Data, size_t Len,
                                               bool *PreOptimized) {
   LLVMContext Context;

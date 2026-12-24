@@ -345,6 +345,11 @@ pub fn provide(providers: &mut Providers) {
     crate::target_features::provide(&mut providers.queries);
     crate::codegen_attrs::provide(&mut providers.queries);
     providers.queries.global_backend_features = |_tcx: TyCtxt<'_>, ()| vec![];
+    providers.queries.measurement_stage = |tcx, instance| {
+        Err(tcx.dcx().err(format!(
+            "measuring `{instance}` needs its G2 stage, which only the LLVM backend builds",
+        )))
+    };
 }
 
 const RLINK_VERSION: u32 = 2;

@@ -132,7 +132,7 @@ pub(crate) fn get_fn<'ll, 'tcx>(cx: &CodegenCx<'ll, 'tcx>, instance: Instance<'t
             // - it is instantiated in the local crate, and
             //   - it is defined an upstream crate (non-local), or
             //   - it is not reachable
-            cx.tcx.is_codegened_item(instance_def_id)
+            cx.is_codegened_item(instance_def_id)
                 && (!instance_def_id.is_local()
                     || !cx.tcx.is_reachable_non_generic(instance_def_id))
         };

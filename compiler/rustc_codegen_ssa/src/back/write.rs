@@ -114,7 +114,7 @@ pub struct ModuleConfig {
 }
 
 impl ModuleConfig {
-    fn new(kind: ModuleKind, tcx: TyCtxt<'_>, no_builtins: bool) -> ModuleConfig {
+    pub fn new(kind: ModuleKind, tcx: TyCtxt<'_>, no_builtins: bool) -> ModuleConfig {
         // If it's a regular module, use `$regular`, otherwise use `$other`.
         // `$regular` and `$other` are evaluated lazily.
         macro_rules! if_regular {
@@ -1243,6 +1243,59 @@ enum MainThreadState {
     Lending,
 }
 
+/// The backend context of this session's codegen. The G2 measurement stage builds its own from
+/// the same constructor.
+pub fn codegen_context(
+    tcx: TyCtxt<'_>,
+    module_config: Arc<ModuleConfig>,
+    measurement_placement: crate::measurement::MeasurementPlacement,
+    parallel: Option<NonZero<usize>>,
+) -> CodegenContext {
+    let sess = tcx.sess;
+    let remark_dir = if let Some(ref dir) = sess.opts.unstable_opts.remark_dir {
+        let result = fs::create_dir_all(dir).and_then(|_| dir.canonicalize());
+        match result {
+            Ok(dir) => Some(dir),
+            Err(error) => sess.dcx().emit_fatal(ErrorCreatingRemarkDir { error }),
+        }
+    } else {
+        None
+    };
+
+    CodegenContext {
+        measurement_placement: Arc::new(measurement_placement),
+        crate_types: tcx.crate_types().to_vec(),
+        lto: sess.lto(),
+        use_linker_plugin_lto: sess.opts.cg.linker_plugin_lto.enabled(),
+        dylib_lto: sess.opts.unstable_opts.dylib_lto,
+        prefer_dynamic: sess.opts.cg.prefer_dynamic,
+        fewer_names: sess.fewer_names(),
+        save_temps: sess.opts.cg.save_temps,
+        time_trace: sess.opts.unstable_opts.llvm_time_trace,
+        remark: sess.opts.cg.remark.clone(),
+        remark_dir,
+        incr_comp_session_dir: tcx
+            .incr_comp_session
+            .as_ref()
+            .map(|incr_comp_session| incr_comp_session.session_directory.clone()),
+        output_filenames: Arc::clone(tcx.output_filenames(())),
+        module_config,
+        opt_level: tcx.backend_optimization_level(()),
+        backend_features: tcx.global_backend_features(()).clone(),
+        msvc_imps_needed: msvc_imps_needed(tcx),
+        is_pe_coff: tcx.sess.target.is_like_windows,
+        target_can_use_split_dwarf: tcx.sess.target_can_use_split_dwarf(),
+        target_arch: tcx.sess.target.arch.to_string(),
+        target_is_like_darwin: tcx.sess.target.is_like_darwin,
+        target_is_like_aix: tcx.sess.target.is_like_aix,
+        target_is_like_gpu: tcx.sess.target.is_like_gpu,
+        split_debuginfo: tcx.sess.split_debuginfo(),
+        split_dwarf_kind: tcx.sess.opts.unstable_opts.split_dwarf_kind,
+        parallel,
+        pointer_size: tcx.data_layout.pointer_size(),
+    }
+}
+
 fn start_executing_work<B: WriteBackendMethods>(
     backend: B,
     tcx: TyCtxt<'_>,
@@ -1282,54 +1335,11 @@ fn start_executing_work<B: WriteBackendMethods>(
             .expect("failed to spawn helper thread")
     });
 
-    let opt_level = tcx.backend_optimization_level(());
-    let backend_features = tcx.global_backend_features(()).clone();
-    let tm_factory = backend.target_machine_factory(tcx.sess, opt_level, &backend_features);
-
-    let remark_dir = if let Some(ref dir) = sess.opts.unstable_opts.remark_dir {
-        let result = fs::create_dir_all(dir).and_then(|_| dir.canonicalize());
-        match result {
-            Ok(dir) => Some(dir),
-            Err(error) => sess.dcx().emit_fatal(ErrorCreatingRemarkDir { error }),
-        }
-    } else {
-        None
-    };
-
     let measurement_placement = crate::measurement::MeasurementPlacement::collect(tcx)
         .unwrap_or_else(|error| error.raise_fatal());
-    let cgcx = CodegenContext {
-        measurement_placement: Arc::new(measurement_placement),
-        crate_types: tcx.crate_types().to_vec(),
-        lto: sess.lto(),
-        use_linker_plugin_lto: sess.opts.cg.linker_plugin_lto.enabled(),
-        dylib_lto: sess.opts.unstable_opts.dylib_lto,
-        prefer_dynamic: sess.opts.cg.prefer_dynamic,
-        fewer_names: sess.fewer_names(),
-        save_temps: sess.opts.cg.save_temps,
-        time_trace: sess.opts.unstable_opts.llvm_time_trace,
-        remark: sess.opts.cg.remark.clone(),
-        remark_dir,
-        incr_comp_session_dir: tcx
-            .incr_comp_session
-            .as_ref()
-            .map(|incr_comp_session| incr_comp_session.session_directory.clone()),
-        output_filenames: Arc::clone(tcx.output_filenames(())),
-        module_config: regular_config,
-        opt_level,
-        backend_features,
-        msvc_imps_needed: msvc_imps_needed(tcx),
-        is_pe_coff: tcx.sess.target.is_like_windows,
-        target_can_use_split_dwarf: tcx.sess.target_can_use_split_dwarf(),
-        target_arch: tcx.sess.target.arch.to_string(),
-        target_is_like_darwin: tcx.sess.target.is_like_darwin,
-        target_is_like_aix: tcx.sess.target.is_like_aix,
-        target_is_like_gpu: tcx.sess.target.is_like_gpu,
-        split_debuginfo: tcx.sess.split_debuginfo(),
-        split_dwarf_kind: tcx.sess.opts.unstable_opts.split_dwarf_kind,
-        parallel,
-        pointer_size: tcx.data_layout.pointer_size(),
-    };
+    let cgcx = codegen_context(tcx, regular_config, measurement_placement, parallel);
+    let tm_factory =
+        backend.target_machine_factory(tcx.sess, cgcx.opt_level, &cgcx.backend_features);
 
     // This is the "main loop" of parallel work happening for parallel codegen.
     // It's here that we manage parallelism, schedule work, and work with
@@ -1989,7 +1999,7 @@ pub struct SharedEmitterMain {
 }
 
 impl SharedEmitter {
-    fn new() -> (SharedEmitter, SharedEmitterMain) {
+    pub fn new() -> (SharedEmitter, SharedEmitterMain) {
         let (sender, receiver) = channel();
 
         (SharedEmitter { sender }, SharedEmitterMain { receiver })
@@ -2037,7 +2047,7 @@ impl Emitter for SharedEmitter {
 }
 
 impl SharedEmitterMain {
-    fn check(&self, sess: &Session, blocking: bool) {
+    pub fn check(&self, sess: &Session, blocking: bool) {
         loop {
             let message = if blocking {
                 match self.receiver.recv() {
