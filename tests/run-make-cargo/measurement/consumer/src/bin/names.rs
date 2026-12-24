@@ -1,5 +1,6 @@
 #[deny(unreachable_code)]
 #[measure(metrics::Size)]
+#[inline(never)]
 fn never() -> ! {
     #[measure(metrics::Blocks, name = spin)]
     loop {
@@ -8,6 +9,7 @@ fn never() -> ! {
 }
 
 #[measure(metrics::Size)]
+#[inline(never)]
 async fn suspended() -> u32 {
     #[measure(metrics::Blocks, name = finish)]
     loop {

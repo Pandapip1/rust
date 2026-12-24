@@ -1,4 +1,5 @@
 #[measure(metrics::Size)]
+#[inline(never)]
 fn marked() {
     #[measure(metrics::Size, name = scan)]
     while std::hint::black_box(false) {}

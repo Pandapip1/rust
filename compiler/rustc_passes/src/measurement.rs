@@ -1,10 +1,10 @@
 use std::collections::hash_map::Entry;
 
 use rustc_data_structures::fx::FxHashMap;
-use rustc_hir::attrs::MeasurementProviderKind;
+use rustc_hir::attrs::{InlineAttr, MeasurementProviderKind};
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def_id::{DefId, LocalDefId};
-use rustc_hir::find_attr;
+use rustc_hir::{self as hir, find_attr};
 use rustc_middle::middle::measurement::{MeasurementStatic, MeasurementStaticKind};
 use rustc_middle::ty::{self, Ty, TyCtxt, TypeVisitableExt};
 use rustc_span::Span;
@@ -67,5 +67,15 @@ fn check_type<'tcx>(tcx: TyCtxt<'tcx>, def_id: LocalDefId, kind: MeasurementStat
     };
     if !expected {
         tcx.dcx().span_err(span, format!("this measurement static must have type `{description}`, found `{ty}`"));
+    }
+}
+
+pub fn check_measured_functions(tcx: TyCtxt<'_>) {
+    for def_id in tcx.hir_body_owners() {
+        let body = tcx.hir_body_owned_by(def_id);
+        let hir::ExprKind::MeasurementRegion(provider, _, None) = body.value.kind else { continue };
+        if !find_attr!(tcx, def_id, Inline(InlineAttr::Never, _)) {
+            tcx.dcx().span_err(provider.span, "a measured function must be `#[inline(never)]`");
+        }
     }
 }

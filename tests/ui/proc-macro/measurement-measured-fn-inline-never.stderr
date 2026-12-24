@@ -1,0 +1,14 @@
+error: a measured function must be `#[inline(never)]`
+  --> $DIR/measurement-measured-fn-inline-never.rs:6:11
+   |
+LL | #[measure(provider::Cost)]
+   |           ^^^^^^^^^^^^^^
+
+error: a measured function must be `#[inline(never)]`
+  --> $DIR/measurement-measured-fn-inline-never.rs:10:11
+   |
+LL | #[measure(provider::Cost)]
+   |           ^^^^^^^^^^^^^^
+
+error: aborting due to 2 previous errors
+

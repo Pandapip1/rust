@@ -39,6 +39,7 @@ const OPTIMIZED: Costs = measured!(metrics::Optimized, fold::<u32>);
 
 #[measure(metrics::Scaled<T, 2>)]
 #[measure(metrics::Scaled<U, 2>)]
+#[inline(never)]
 fn distinct<T, U>() -> usize {
     std::mem::size_of::<(T, U)>()
 }
