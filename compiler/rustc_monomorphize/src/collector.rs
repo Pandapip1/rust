@@ -1957,7 +1957,21 @@ pub(crate) fn collect_crate_mono_items<'tcx>(
     (mono_items, state.usage_map.into_inner())
 }
 
+fn measurement_stage_items<'tcx>(tcx: TyCtxt<'tcx>, root: Instance<'tcx>) -> &'tcx [MonoItem<'tcx>] {
+    let state = SharedState {
+        visited: Lock::new(UnordSet::default()),
+        mentioned: Lock::new(UnordSet::default()),
+        usage_map: Lock::new(UsageMap::new()),
+    };
+    collect_items_root(tcx, dummy_spanned(MonoItem::Fn(root)), &state, tcx.recursion_limit());
+    let mono_items = tcx.with_stable_hashing_context(move |mut hcx| {
+        state.visited.into_inner().into_sorted(&mut hcx, true)
+    });
+    tcx.arena.alloc_from_iter(mono_items)
+}
+
 pub(crate) fn provide(providers: &mut Providers) {
     providers.hooks.should_codegen_locally = should_codegen_locally;
     providers.queries.items_of_instance = items_of_instance;
+    providers.queries.measurement_stage_items = measurement_stage_items;
 }

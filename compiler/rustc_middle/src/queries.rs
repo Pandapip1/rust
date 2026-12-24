@@ -2788,6 +2788,12 @@ rustc_queries! {
         cache_on_disk
     }
 
+    /// The mono items a G2 measurement stage of `key` defines: `key` and every item it uses
+    /// that is codegened locally, in a deterministic order.
+    query measurement_stage_items(key: ty::Instance<'tcx>) -> &'tcx [MonoItem<'tcx>] {
+        desc { "collecting the measurement stage of `{}`", key }
+    }
+
     query size_estimate(key: ty::Instance<'tcx>) -> usize {
         desc { "estimating codegen size of `{}`", key }
         cache_on_disk
