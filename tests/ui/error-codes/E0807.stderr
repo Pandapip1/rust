@@ -1,0 +1,16 @@
+error[E0807]: loop reachable from measurement root `route` has no `#[measure(e0807_provider::Cost, name = ..)]` marker
+  --> $DIR/E0807.rs:10:5
+   |
+LL |     while std::hint::black_box(false) {}
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: the loop is in `route`
+note: `route` is a measurement root of `e0807_provider::Cost`
+  --> $DIR/E0807.rs:7:1
+   |
+LL | #[measure(workcost::Cost)]
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0807`.
