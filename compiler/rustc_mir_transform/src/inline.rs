@@ -989,6 +989,7 @@ fn inline_call<'tcx, I: Inliner<'tcx>>(
     // Insert all of the (mapped) parts of the callee body into the caller.
     caller_body.local_decls.extend(callee_body.drain_vars_and_temps());
     caller_body.source_scopes.append(&mut callee_body.source_scopes);
+    caller_body.call_sites.absorb(callee_body.call_sites);
     caller_body.measurement_regions.append(&mut callee_body.measurement_regions);
 
     // only "full" debug promises any variable-level information

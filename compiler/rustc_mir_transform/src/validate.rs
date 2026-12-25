@@ -72,6 +72,7 @@ impl<'tcx> crate::MirPass<'tcx> for Validator {
             unwind_edge_count: 0,
             reachable_blocks: traversal::reachable_as_bitset(body),
             value_cache: FxHashSet::default(),
+            call_sites: FxHashMap::default(),
             can_unwind,
         };
         cfg_checker.visit_body(body);
@@ -116,6 +117,7 @@ struct CfgChecker<'a, 'tcx> {
     unwind_edge_count: usize,
     reachable_blocks: DenseBitSet<BasicBlock>,
     value_cache: FxHashSet<u128>,
+    call_sites: FxHashMap<(SourceScope, CallSite), Location>,
     // If `false`, then the MIR must not contain `UnwindAction::Continue` or
     // `TerminatorKind::Resume`.
     can_unwind: bool,
@@ -339,6 +341,18 @@ impl<'a, 'tcx> Visitor<'tcx> for CfgChecker<'a, 'tcx> {
     }
 
     fn visit_terminator(&mut self, terminator: &Terminator<'tcx>, location: Location) {
+        if let Some(site) = terminator.kind.call_site() {
+            let scope = terminator.source_info.scope;
+            let data = &self.body.source_scopes[scope];
+            let owner = if data.inlined.is_some() {
+                scope
+            } else {
+                data.inlined_parent_scope.unwrap_or(OUTERMOST_SOURCE_SCOPE)
+            };
+            if let Some(other) = self.call_sites.insert((owner, site), location) {
+                self.fail(location, format!("{site:?} is also the call site at {other:?}"));
+            }
+        }
         match &terminator.kind {
             TerminatorKind::Goto { target } => {
                 self.check_edge(location, *target, EdgeKind::Normal);

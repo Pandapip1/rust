@@ -652,6 +652,12 @@ impl CallSites {
         self.next += 1;
         site
     }
+
+    /// Takes in the sites of a body inlined into this one, so a site allocated later is
+    /// distinct from every site of the inlined code as well.
+    pub fn absorb(&mut self, inlined: CallSites) {
+        self.next = self.next.max(inlined.next);
+    }
 }
 
 /// Used only for diagnostics.
