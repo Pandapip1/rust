@@ -131,7 +131,7 @@ impl<'a, 'mir, 'tcx> DropsReachable<'a, 'mir, 'tcx> {
                 ),
             };
             if let Some(terminator) = &target.terminator
-                && let TerminatorKind::Drop {
+                && let TerminatorKind::Drop { site: _,
                     place: dropped_place,
                     target: _,
                     unwind: _,

@@ -849,7 +849,7 @@ impl<'a, 'tcx> Promoter<'a, 'tcx> {
 
             match terminator.kind {
                 TerminatorKind::Call {
-                    mut func, mut args, call_source: desugar, fn_span, ..
+                    mut func, mut args, call_source: desugar, fn_span, site, ..
                 } => {
                     // This promoted involves a function call, so it may fail to evaluate. Let's
                     // make sure it is added to `required_consts` so that failure cannot get lost.
@@ -872,6 +872,7 @@ impl<'a, 'tcx> Promoter<'a, 'tcx> {
                             target: Some(new_target),
                             call_source: desugar,
                             fn_span,
+                            site,
                         },
                         source_info: SourceInfo::outermost(terminator.source_info.span),
                         ..terminator

@@ -132,7 +132,7 @@ impl<'tcx> MockBlocks<'tcx> {
     fn call(&mut self, some_from_block: Option<BasicBlock>) -> BasicBlock {
         self.add_block_from(
             some_from_block,
-            TerminatorKind::Call {
+            TerminatorKind::Call { site: CallSite::Built(self.blocks.len() as u32),
                 func: Operand::Copy(self.dummy_place.clone()),
                 args: [].into(),
                 destination: self.dummy_place.clone(),

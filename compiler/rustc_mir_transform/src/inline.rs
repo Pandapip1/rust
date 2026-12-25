@@ -38,6 +38,7 @@ struct CallSite<'tcx> {
     fn_sig: ty::PolyFnSig<'tcx>,
     block: BasicBlock,
     source_info: SourceInfo,
+    site: rustc_middle::mir::CallSite,
 }
 
 // Made public so that `mir_drops_elaborated_and_const_checked` can be overridden
@@ -403,7 +404,7 @@ impl<'tcx> Inliner<'tcx> for NormalInliner<'tcx> {
 
             let term = blk.terminator();
             let caller_attrs = tcx.codegen_fn_attrs(self.caller_def_id());
-            if let TerminatorKind::Drop { ref place, target, unwind, replace: _, drop: _ } =
+            if let TerminatorKind::Drop { site: _, ref place, target, unwind, replace: _, drop: _ } =
                 term.kind
             {
                 work_list.push(target);
@@ -538,7 +539,7 @@ fn resolve_callsite<'tcx, I: Inliner<'tcx>>(
     let terminator = bb_data.terminator();
 
     // FIXME(explicit_tail_calls): figure out if we can inline tail calls
-    if let TerminatorKind::Call { ref func, fn_span, .. } = terminator.kind {
+    if let TerminatorKind::Call { ref func, fn_span, site, .. } = terminator.kind {
         let func_ty = func.ty(caller_body, tcx);
         if let ty::FnDef(def_id, args) = *func_ty.kind() {
             if !inliner.should_inline_for_callee(def_id) {
@@ -589,7 +590,7 @@ fn resolve_callsite<'tcx, I: Inliner<'tcx>>(
 
             let source_info = SourceInfo { span: fn_span, ..terminator.source_info };
 
-            return Some(CallSite { callee, fn_sig, block: bb, source_info });
+            return Some(CallSite { callee, fn_sig, block: bb, source_info, site });
         }
     }
 
@@ -1260,7 +1261,8 @@ impl<'tcx> MutVisitor<'tcx> for Integrator<'_, 'tcx> {
 
             // Mark the outermost callee scope as an inlined one.
             assert_eq!(scope_data.inlined, None);
-            scope_data.inlined = Some((self.callsite.callee, self.callsite.source_info.span));
+            scope_data.inlined =
+                Some((self.callsite.callee, self.callsite.source_info.span, self.callsite.site));
         } else if scope_data.inlined_parent_scope.is_none() {
             // Make it easy to find the scope with `inlined` set above.
             scope_data.inlined_parent_scope = Some(self.map_scope(OUTERMOST_SOURCE_SCOPE));

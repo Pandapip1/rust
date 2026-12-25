@@ -8,6 +8,10 @@ use tracing::debug;
 use crate::builder::CFG;
 
 impl<'tcx> CFG<'tcx> {
+    pub(crate) fn new_call_site(&mut self) -> CallSite {
+        self.call_sites.built()
+    }
+
     pub(crate) fn block_data(&self, blk: BasicBlock) -> &BasicBlockData<'tcx> {
         &self.basic_blocks[blk]
     }

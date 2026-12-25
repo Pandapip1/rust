@@ -19,7 +19,7 @@ use rustc_errors::{DiagCtxt, ErrorGuaranteed, FatalError, catch_fatal_errors};
 use rustc_hir::attrs::Linkage;
 use rustc_middle::middle::measurement::MeasurementStage;
 use rustc_middle::mir::OUTERMOST_SOURCE_SCOPE;
-use rustc_middle::mir::measurement::{instance_id, region_id};
+use rustc_middle::mir::measurement::{id, instance_id, region_id};
 use rustc_middle::mono::{CodegenUnit, CodegenUnitNameBuilder, MonoItem, MonoItemData, Visibility};
 use rustc_middle::ty::{Instance, TyCtxt};
 use rustc_session::config::{Lto, OutputType};
@@ -62,7 +62,6 @@ pub(crate) fn measurement_stage<'tcx>(
     instance: Instance<'tcx>,
 ) -> Result<MeasurementStage, ErrorGuaranteed> {
     let _timer = tcx.prof.generic_activity_with_arg("measurement_stage", instance.to_string());
-    let id = |fingerprint: Fingerprint| u128::from_le_bytes(fingerprint.to_le_bytes());
     let declared: BTreeSet<(u128, u128)> = tcx
         .measurement_declarations(instance)?
         .iter()

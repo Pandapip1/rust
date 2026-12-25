@@ -344,6 +344,7 @@ pub struct Body<'tcx> {
     /// and used for debuginfo. Indexed by a `SourceScope`.
     pub source_scopes: IndexVec<SourceScope, SourceScopeData<'tcx>>,
     pub measurement_regions: ThinVec<MeasurementRegion<'tcx>>,
+    pub call_sites: CallSites,
 
     /// Additional information carried by a MIR body when it is lowered from a coroutine.
     ///
@@ -479,6 +480,7 @@ impl<'tcx> Body<'tcx> {
             basic_blocks: BasicBlocks::new(basic_blocks),
             source_scopes,
             measurement_regions: ThinVec::new(),
+            call_sites: CallSites::default(),
             coroutine,
             local_decls,
             user_type_annotations,
@@ -511,6 +513,7 @@ impl<'tcx> Body<'tcx> {
             basic_blocks: BasicBlocks::new(basic_blocks),
             source_scopes: IndexVec::new(),
             measurement_regions: ThinVec::new(),
+            call_sites: CallSites::default(),
             coroutine: None,
             local_decls: IndexVec::new(),
             user_type_annotations: IndexVec::new(),
@@ -817,7 +820,7 @@ impl<'tcx> Body<'tcx> {
         loop {
             let scope_data = &self.source_scopes[source_info.scope];
 
-            if let Some((callee, callsite_span)) = scope_data.inlined {
+            if let Some((callee, callsite_span, _)) = scope_data.inlined {
                 // Stop inside the most nested non-`#[track_caller]` function,
                 // before ever reaching its caller (which is irrelevant).
                 if !callee.def.requires_caller_location(tcx) {
@@ -1587,7 +1590,7 @@ impl SourceScope {
         source_scopes: &IndexSlice<SourceScope, SourceScopeData<'tcx>>,
     ) -> Option<ty::Instance<'tcx>> {
         let scope_data = &source_scopes[self];
-        if let Some((inlined_instance, _)) = scope_data.inlined {
+        if let Some((inlined_instance, _, _)) = scope_data.inlined {
             Some(inlined_instance)
         } else if let Some(inlined_scope) = scope_data.inlined_parent_scope {
             Some(source_scopes[inlined_scope].inlined.unwrap().0)
@@ -1604,8 +1607,9 @@ pub struct SourceScopeData<'tcx> {
 
     /// Whether this scope is the root of a scope tree of another body,
     /// inlined into this body by the MIR inliner.
-    /// `ty::Instance` is the callee, and the `Span` is the call site.
-    pub inlined: Option<(ty::Instance<'tcx>, Span)>,
+    /// `ty::Instance` is the callee, the `Span` is the call site and the `CallSite` is the
+    /// inlined call's identity in the body that owned it.
+    pub inlined: Option<(ty::Instance<'tcx>, Span, CallSite)>,
 
     /// Nearest (transitive) parent scope (if any) which is inlined.
     /// This is an optimization over walking up `parent_scope`

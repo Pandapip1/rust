@@ -390,6 +390,7 @@ impl LocalsForNode {
 
 struct CFG<'tcx> {
     basic_blocks: IndexVec<BasicBlock, BasicBlockData<'tcx>>,
+    call_sites: CallSites,
 }
 
 rustc_index::newtype_index! {
@@ -719,7 +720,7 @@ fn construct_error(tcx: TyCtxt<'_>, def_id: LocalDefId, guar: ErrorGuaranteed) -
     let local_decls = IndexVec::from_iter(
         [output].iter().chain(&inputs).map(|ty| LocalDecl::with_source_info(*ty, source_info)),
     );
-    let mut cfg = CFG { basic_blocks: IndexVec::new() };
+    let mut cfg = CFG { basic_blocks: IndexVec::new(), call_sites: CallSites::default() };
     let mut source_scopes = IndexVec::new();
 
     cfg.start_new_block();
@@ -783,7 +784,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             def_id: def,
             hir_id,
             check_overflow,
-            cfg: CFG { basic_blocks: IndexVec::new() },
+            cfg: CFG { basic_blocks: IndexVec::new(), call_sites: CallSites::default() },
             fn_span: span,
             arg_count,
             coroutine,
@@ -827,6 +828,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             None,
         );
         body.measurement_regions = self.measurement_regions.clone();
+        body.call_sites = self.cfg.call_sites;
         body.coverage_info_hi = self.coverage_info.as_ref().map(|b| b.as_done());
 
         let writer = pretty::MirWriter::new(self.tcx);
@@ -847,6 +849,7 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             None,
         );
         body.measurement_regions = self.measurement_regions;
+        body.call_sites = self.cfg.call_sites;
         body.coverage_info_hi = self.coverage_info.map(|b| b.into_done());
 
         let writer = pretty::MirWriter::new(self.tcx);

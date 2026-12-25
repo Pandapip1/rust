@@ -31,6 +31,8 @@ pub trait BackendTypes {
     type DIScope: Copy + Hash + PartialEq + Eq;
     type DILocation: Copy;
     type DIVariable: Copy;
+
+    type MeasurementNode: Copy;
 }
 
 pub trait CodegenBackend {

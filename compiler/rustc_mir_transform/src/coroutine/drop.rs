@@ -90,7 +90,7 @@ pub(super) fn elaborate_coroutine_drops<'tcx>(tcx: TyCtxt<'tcx>, body: &mut Body
         let (target, unwind, source_info, dropline) = match block_data.terminator() {
             Terminator {
                 source_info,
-                kind: TerminatorKind::Drop { place, target, unwind, replace: _, drop },
+                kind: TerminatorKind::Drop { place, target, unwind, replace: _, drop, site: _ },
                 ..
             } => {
                 if let Some(local) = place.as_local()
@@ -144,7 +144,8 @@ pub(super) fn insert_clean_drop<'tcx>(
     // let dropline = if has_async_drops { Some(return_block) } else { None };
     let dropline = None;
 
-    let term = TerminatorKind::Drop {
+    let site = body.call_sites.lowered();
+    let term = TerminatorKind::Drop { site,
         place: Place::from(SELF_ARG),
         target: return_block,
         unwind: UnwindAction::Continue,
@@ -351,7 +352,8 @@ pub(super) fn create_coroutine_drop_shim_proxy_async<'tcx>(
     // return Poll::Ready()
     let ret_bb = insert_poll_ready_block(tcx, &mut body);
 
-    let kind = TerminatorKind::Drop {
+    let site = body.call_sites.lowered();
+    let kind = TerminatorKind::Drop { site,
         place: Place::from(SELF_ARG),
         target: ret_bb,
         unwind: UnwindAction::Continue,

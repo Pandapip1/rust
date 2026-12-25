@@ -340,7 +340,7 @@ impl<'tcx, Prov: Provenance, Extra> Frame<'tcx, Prov, Extra> {
                     // If the stacktrace passes through MIR-inlined source scopes, add them.
                     let mir::SourceInfo { mut span, scope } = *frame.body.source_info(loc);
                     let mut scope_data = &frame.body.source_scopes[scope];
-                    while let Some((instance, call_span)) = scope_data.inlined {
+                    while let Some((instance, call_span, _)) = scope_data.inlined {
                         frames.push(FrameInfo { span, instance });
                         span = call_span;
                         scope_data = &frame.body.source_scopes[scope_data.parent_scope.unwrap()];

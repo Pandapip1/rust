@@ -2471,6 +2471,25 @@ unsafe extern "C" {
         out: &mut InstructionCost,
         scale: &mut i64,
     );
+    pub(crate) fn LLVMRustMeasurementOrdinal(C: &Context) -> &Metadata;
+    pub(crate) fn LLVMRustMeasurementNatural(C: &Context, N: c_uint) -> &Metadata;
+    pub(crate) fn LLVMRustSetMeasurementOrigin<'a>(
+        B: &Builder<'a>,
+        Records: Option<&'a Metadata>,
+        CallSites: Option<&'a Metadata>,
+    );
+    pub(crate) fn LLVMRustGetMeasurementOrigin<'a>(
+        B: &Builder<'a>,
+        Records: &mut Option<&'a Metadata>,
+        CallSites: &mut Option<&'a Metadata>,
+    );
+    pub(crate) fn LLVMRustBindMeasurementLoops<'a>(
+        Fn: &'a Value,
+        Headers: *const &'a BasicBlock,
+        Regions: *const u64,
+        Ordinals: *const &'a Metadata,
+        Count: size_t,
+    ) -> LLVMRustResult;
     pub(crate) fn LLVMRustVisitMeasurementOrigins(
         module: &Module,
         context: *mut c_void,

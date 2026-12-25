@@ -18,6 +18,7 @@
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
 #include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/MeasurementMetadata.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/IntrinsicsARM.h"
 #include "llvm/IR/LLVMContext.h"
@@ -37,6 +38,7 @@
 #include "llvm/Support/Timer.h"
 #include "llvm/Support/ToolOutputFile.h"
 #include "llvm/Transforms/Utils/Cloning.h"
+#include "llvm/Transforms/Utils/LoopMeasurement.h"
 #include "llvm/Transforms/Utils/ValueMapper.h"
 #include <iostream>
 
@@ -1841,3 +1843,45 @@ FIXED_MD_KIND(MD_noalias_addrspace, 41)
 // LLVM versions, it's fine to omit them from this list; in that case Rust-side
 // code cannot declare them as fixed IDs and must look them up by name instead.
 #undef FIXED_MD_KIND
+
+extern "C" LLVMMetadataRef LLVMRustMeasurementOrdinal(LLVMContextRef C) {
+  return wrap(measurement::leaf(*unwrap(C), measurement::Op::Ordinal));
+}
+
+extern "C" LLVMMetadataRef LLVMRustMeasurementNatural(LLVMContextRef C,
+                                                      unsigned N) {
+  return wrap(measurement::natural(*unwrap(C), N));
+}
+
+extern "C" void LLVMRustSetMeasurementOrigin(LLVMBuilderRef B,
+                                             LLVMMetadataRef Records,
+                                             LLVMMetadataRef CallSites) {
+  unwrap(B)->SetCurrentMeasurement(cast_or_null<MDNode>(unwrap(Records)),
+                                   cast_or_null<MDNode>(unwrap(CallSites)));
+}
+
+extern "C" void LLVMRustGetMeasurementOrigin(LLVMBuilderRef B,
+                                             LLVMMetadataRef *Records,
+                                             LLVMMetadataRef *CallSites) {
+  *Records = wrap(unwrap(B)->getCurrentMeasurement());
+  *CallSites = wrap(unwrap(B)->getCurrentMeasurementCallSites());
+}
+
+extern "C" LLVMRustResult LLVMRustBindMeasurementLoops(
+    LLVMValueRef Fn, const LLVMBasicBlockRef *Headers, const uint64_t *Regions,
+    const LLVMMetadataRef *Ordinals, size_t Count) {
+  Function &F = *unwrap<Function>(Fn);
+  LLVMContext &C = F.getContext();
+  SmallVector<MeasurementLoopHeader, 4> Loops;
+  for (size_t I = 0; I != Count; ++I) {
+    APInt Region(128, ArrayRef<uint64_t>(Regions + 2 * I, 2));
+    Loops.push_back({unwrap(Headers[I]),
+                     ConstantAsMetadata::get(ConstantInt::get(C, Region)),
+                     cast<MDTuple>(unwrap(Ordinals[I]))});
+  }
+  if (Error E = bindMeasurementLoops(F, Loops)) {
+    LLVMRustSetLastError(toString(std::move(E)).c_str());
+    return LLVMRustResult::Failure;
+  }
+  return LLVMRustResult::Success;
+}

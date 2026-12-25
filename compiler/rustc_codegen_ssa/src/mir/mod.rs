@@ -21,6 +21,7 @@ mod coverageinfo;
 pub mod debuginfo;
 mod intrinsic;
 mod locals;
+mod origin;
 pub mod naked_asm;
 pub mod operand;
 pub mod place;
@@ -127,6 +128,9 @@ pub struct FunctionCx<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> {
 
     /// Caller location propagated if this function has `#[track_caller]`.
     caller_location: Option<OperandRef<'tcx, Bx::Value>>,
+
+    /// The measurement origins of this function's instructions.
+    origins: origin::Origins<Bx::MeasurementNode>,
 }
 
 impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
@@ -275,6 +279,7 @@ pub fn codegen_mir<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
         per_local_var_debug_info: None,
         caller_location: None,
         nop_landing_pads,
+        origins: origin::Origins::default(),
     };
 
     // It may seem like we should iterate over `required_consts` to ensure they all successfully
@@ -292,8 +297,9 @@ pub fn codegen_mir<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
 
     // Filter out blocks that won't be codegen'd because of nop_landing_pads optimization.
     // FIXME: We might want to integrate the nop_landing_pads analysis into mono reachability.
-    {
+    let (reachable, successors) = {
         let mut reachable = DenseBitSet::new_empty(mir.basic_blocks.len());
+        let mut successors_of = IndexVec::from_elem(Vec::new(), &mir.basic_blocks);
         let mut to_visit = vec![mir::START_BLOCK];
         while let Some(next) = to_visit.pop() {
             if !reachable.insert(next) {
@@ -303,7 +309,8 @@ pub fn codegen_mir<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
             let block = &mir.basic_blocks[next];
             let successors = block.mono_successors(tcx, instance);
 
-            if let Some(mir::UnwindAction::Cleanup(target)) = block.terminator().unwind()
+            let followed: Vec<_> = if let Some(mir::UnwindAction::Cleanup(target)) =
+                block.terminator().unwind()
                 && fx.nop_landing_pads.contains(*target)
             {
                 // This edge will not be followed when we actually codegen, so skip generating it here.
@@ -311,14 +318,22 @@ pub fn codegen_mir<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
                 // It's guaranteed that the cleanup block (`target`) occurs only in
                 // UnwindAction::Cleanup(...) -- i.e., we can't incorrectly filter too much here --
                 // because cleanup transitions must happen via UnwindAction::Cleanup.
-                to_visit.extend(successors.filter(|s| s != target));
+                successors.filter(|s| s != target).collect()
             } else {
-                to_visit.extend(successors);
-            }
+                successors.collect()
+            };
+            to_visit.extend(followed.iter().copied());
+            successors_of[next] = followed;
         }
 
         traversal_order.retain(|bb| reachable.contains(*bb));
-    }
+        (reachable, successors_of)
+    };
+
+    fx.origins = origin::Origins::new(mir, &reachable, &successors);
+    let entry = fx.entry_measurement_origin();
+    start_bx.set_measurement_origin(entry, None);
+    cx.set_entry_measurement_origin(Some(entry));
 
     let memory_locals = analyze::non_ssa_locals(&fx, &traversal_order);
 
@@ -390,6 +405,9 @@ pub fn codegen_mir<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
     for bb in unreached_blocks.iter() {
         fx.codegen_block_as_unreachable(bb);
     }
+
+    fx.bind_measurement_loops();
+    cx.set_entry_measurement_origin(None);
 }
 
 /// Replace `clone` calls that come from `use` statements with direct copies if possible.

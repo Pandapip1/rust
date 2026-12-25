@@ -20,6 +20,7 @@ mod coverageinfo;
 mod debuginfo;
 mod declare;
 mod intrinsic;
+mod measurement;
 mod misc;
 mod statics;
 mod type_;
@@ -42,6 +43,10 @@ pub use self::coverageinfo::CoverageInfoBuilderMethods;
 pub use self::debuginfo::{DebugInfoBuilderMethods, DebugInfoCodegenMethods};
 pub use self::declare::PreDefineCodegenMethods;
 pub use self::intrinsic::IntrinsicCallBuilderMethods;
+pub use self::measurement::{
+    MeasurementAxis, MeasurementBuilderMethods, MeasurementCodegenMethods, MeasurementFrame,
+    MeasurementIndex, MeasurementRecord,
+};
 pub use self::misc::MiscCodegenMethods;
 pub use self::statics::{StaticBuilderMethods, StaticCodegenMethods};
 pub use self::type_::{
@@ -59,4 +64,5 @@ pub trait CodegenMethods<'tcx> = LayoutOf<'tcx, LayoutOfResult = TyAndLayout<'tc
     + StaticCodegenMethods
     + DebugInfoCodegenMethods<'tcx>
     + AsmCodegenMethods<'tcx>
+    + MeasurementCodegenMethods
     + PreDefineCodegenMethods<'tcx>;

@@ -307,6 +307,7 @@ pub fn build_drop_shim<'tcx>(
         let mut_slice_ty = Ty::new_ref(tcx, tcx.lifetimes.re_erased, slice_ty, ty::Mutability::Mut);
         let erased_local = body.local_decls.push(LocalDecl::new(mut_slice_ty, span));
 
+        let site = body.call_sites.built();
         let start = &mut body.basic_blocks_mut()[START_BLOCK];
         start.statements.push(Statement::new(
             source_info,
@@ -325,6 +326,7 @@ pub fn build_drop_shim<'tcx>(
         start.terminator = Some(Terminator {
             source_info,
             kind: TerminatorKind::Call {
+                site,
                 func: Operand::function_handle(
                     tcx,
                     def_id,
@@ -535,6 +537,7 @@ struct CloneShimBuilder<'tcx> {
     def_id: DefId,
     local_decls: IndexVec<Local, LocalDecl<'tcx>>,
     blocks: IndexVec<BasicBlock, BasicBlockData<'tcx>>,
+    call_sites: CallSites,
     span: Span,
     sig: ty::FnSig<'tcx>,
 }
@@ -553,6 +556,7 @@ impl<'tcx> CloneShimBuilder<'tcx> {
             def_id,
             local_decls: local_decls_for_sig(&sig, span),
             blocks: IndexVec::new(),
+            call_sites: CallSites::default(),
             span,
             sig,
         }
@@ -561,7 +565,10 @@ impl<'tcx> CloneShimBuilder<'tcx> {
     fn into_mir(self) -> Body<'tcx> {
         let source =
             MirSource::from_shim(ty::ShimKind::Clone(self.def_id, self.sig.inputs_and_output[0]));
-        new_body(source, self.blocks, self.local_decls, self.sig.inputs().len(), self.span)
+        let mut body =
+            new_body(source, self.blocks, self.local_decls, self.sig.inputs().len(), self.span);
+        body.call_sites = self.call_sites;
+        body
     }
 
     fn source_info(&self) -> SourceInfo {
@@ -640,9 +647,11 @@ impl<'tcx> CloneShimBuilder<'tcx> {
         ))));
 
         // `let loc = Clone::clone(ref_loc);`
+        let site = self.call_sites.built();
         self.block(
             vec![statement],
             TerminatorKind::Call {
+                site,
                 func,
                 args: [Spanned { node: Operand::Move(ref_loc), span: DUMMY_SP }].into(),
                 destination: dest,
@@ -686,9 +695,11 @@ impl<'tcx> CloneShimBuilder<'tcx> {
             let next_unwind = self.block_index_offset(1);
             let next_block = self.block_index_offset(2);
             self.make_clone_call(dest_field, src_field, ity, next_block, unwind);
+            let site = self.call_sites.built();
             self.block(
                 vec![],
                 TerminatorKind::Drop {
+                    site,
                     place: dest_field,
                     target: unwind,
                     unwind: UnwindAction::Terminate(UnwindTerminateReason::InCleanup),
@@ -918,6 +929,7 @@ fn build_call_shim<'tcx>(
         }));
     }
 
+    let mut call_sites = CallSites::default();
     let n_blocks = if let Some(Adjustment::RefMut) = rcvr_adjustment { 5 } else { 2 };
     let mut blocks = IndexVec::with_capacity(n_blocks);
     let block = |blocks: &mut IndexVec<_, _>, statements, kind, is_cleanup| {
@@ -934,6 +946,7 @@ fn build_call_shim<'tcx>(
         &mut blocks,
         statements,
         TerminatorKind::Call {
+            site: call_sites.built(),
             func: callee,
             args,
             destination,
@@ -955,6 +968,7 @@ fn build_call_shim<'tcx>(
             &mut blocks,
             vec![],
             TerminatorKind::Drop {
+                site: call_sites.built(),
                 place: rcvr_place(),
                 target: BasicBlock::new(2),
                 unwind: UnwindAction::Continue,
@@ -973,6 +987,7 @@ fn build_call_shim<'tcx>(
             &mut blocks,
             vec![],
             TerminatorKind::Drop {
+                site: call_sites.built(),
                 place: rcvr_place(),
                 target: BasicBlock::new(4),
                 unwind: UnwindAction::Terminate(UnwindTerminateReason::InCleanup),
@@ -988,6 +1003,7 @@ fn build_call_shim<'tcx>(
 
     let mut body =
         new_body(MirSource::from_shim(shim), blocks, local_decls, sig.inputs().len(), span);
+    body.call_sites = call_sites;
 
     if let ExternAbi::RustCall = sig.abi() {
         body.spread_arg = Some(Local::new(sig.inputs().len()));

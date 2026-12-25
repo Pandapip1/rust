@@ -361,10 +361,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         );
         // `let temp = <Ty as Deref>::deref(ref_src);`
         // or `let temp = <Ty as DerefMut>::deref_mut(ref_src);`
+        let site = self.cfg.new_call_site();
         self.cfg.terminate(
             block,
             source_info,
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::Constant(Box::new(ConstOperand {
                     span,
                     user_ty: None,
@@ -427,10 +428,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let bool_ty = self.tcx.types.bool;
         let eq_result = self.temp(bool_ty, source_info.span);
         let eq_block = self.cfg.start_new_block();
+        let site = self.cfg.new_call_site();
         self.cfg.terminate(
             block,
             source_info,
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::Constant(Box::new(ConstOperand {
                     span: source_info.span,
 

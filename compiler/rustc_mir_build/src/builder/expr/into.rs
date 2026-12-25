@@ -519,10 +519,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
 
                 debug!("expr_into_dest: fn_span={:?}", fn_span);
 
+                let site = this.cfg.new_call_site();
                 this.cfg.terminate(
                     block,
                     source_info,
-                    TerminatorKind::Call {
+                    TerminatorKind::Call { site,
                         func: fun,
                         args,
                         unwind: UnwindAction::Continue,
@@ -566,10 +567,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                         ref_place,
                         Rvalue::Ref(this.tcx.lifetimes.re_erased, BorrowKind::Shared, place),
                     );
+                    let site = this.cfg.new_call_site();
                     this.cfg.terminate(
                         block,
                         source_info,
-                        TerminatorKind::Call {
+                        TerminatorKind::Call { site,
                             func,
                             args: [Spanned { node: Operand::Move(ref_place), span: DUMMY_SP }]
                                 .into(),

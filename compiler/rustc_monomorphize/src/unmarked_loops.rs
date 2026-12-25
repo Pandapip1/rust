@@ -1,5 +1,4 @@
 use rustc_abi::{BackendRepr, Primitive, Reg, RegKind, Size};
-use rustc_data_structures::fingerprint::Fingerprint;
 use rustc_data_structures::fx::{FxHashSet, FxIndexMap, FxIndexSet};
 use rustc_errors::{Diag, E0807, struct_span_code_err};
 use rustc_hir::attrs::MeasurementProviderKind;
@@ -8,7 +7,7 @@ use rustc_hir::def_id::DefId;
 use rustc_hir::find_attr;
 use rustc_middle::bug;
 use rustc_middle::middle::measurement::{LoopRegion, is_workspace_crate};
-use rustc_middle::mir::measurement::{instance_id, region_id};
+use rustc_middle::mir::measurement::{id, instance_id, region_id};
 use rustc_middle::mir::interpret::{AllocId, GlobalAlloc, Scalar};
 use rustc_middle::mir::measurement::Region;
 use rustc_middle::mir::visit::Visitor as MirVisitor;
@@ -647,7 +646,6 @@ pub(crate) fn measurement_loop_regions<'tcx>(
     } else {
         MonoItemCollectionStrategy::Lazy
     };
-    let id = |fingerprint: Fingerprint| u128::from_le_bytes(fingerprint.to_le_bytes());
     let program = Program::collect(tcx, strategy);
     let mut regions = FxIndexSet::default();
     for (provider, roots) in roots_by_provider(tcx, &program) {

@@ -208,6 +208,8 @@ impl<'ll, CX: Borrow<SCx<'ll>>> BackendTypes for GenericBuilder<'_, 'll, CX> {
     type DIScope = <GenericCx<'ll, CX> as BackendTypes>::DIScope;
     type DILocation = <GenericCx<'ll, CX> as BackendTypes>::DILocation;
     type DIVariable = <GenericCx<'ll, CX> as BackendTypes>::DIVariable;
+
+    type MeasurementNode = <GenericCx<'ll, CX> as BackendTypes>::MeasurementNode;
 }
 
 impl abi::HasDataLayout for Builder<'_, '_, '_> {
@@ -321,7 +323,10 @@ impl<'a, 'll, 'tcx> BuilderMethods<'a, 'tcx> for Builder<'a, 'll, 'tcx> {
     }
 
     fn switch_to_block(&mut self, llbb: Self::BasicBlock) {
-        *self = Self::build(self.cx, llbb)
+        let (mut records, mut call_sites) = (None, None);
+        unsafe { llvm::LLVMRustGetMeasurementOrigin(self.llbuilder, &mut records, &mut call_sites) };
+        *self = Self::build(self.cx, llbb);
+        unsafe { llvm::LLVMRustSetMeasurementOrigin(self.llbuilder, records, call_sites) };
     }
 
     fn ret_void(&mut self) {
@@ -660,6 +665,9 @@ impl<'a, 'll, 'tcx> BuilderMethods<'a, 'tcx> for Builder<'a, 'll, 'tcx> {
     fn alloca(&mut self, size: Size, align: Align) -> &'ll Value {
         let mut bx = Builder::with_cx(self.cx);
         bx.position_at_start(unsafe { llvm::LLVMGetFirstBasicBlock(self.llfn()) });
+        unsafe {
+            llvm::LLVMRustSetMeasurementOrigin(bx.llbuilder, self.cx.measurement_entry.get(), None)
+        };
         let ty = self.cx().type_array(self.cx().type_i8(), size.bytes());
         unsafe {
             let alloca = llvm::LLVMBuildAlloca(bx.llbuilder, ty, UNNAMED);
@@ -672,6 +680,9 @@ impl<'a, 'll, 'tcx> BuilderMethods<'a, 'tcx> for Builder<'a, 'll, 'tcx> {
     fn alloca_with_ty(&mut self, layout: TyAndLayout<'tcx>) -> Self::Value {
         let mut bx = Builder::with_cx(self.cx);
         bx.position_at_start(unsafe { llvm::LLVMGetFirstBasicBlock(self.llfn()) });
+        unsafe {
+            llvm::LLVMRustSetMeasurementOrigin(bx.llbuilder, self.cx.measurement_entry.get(), None)
+        };
         let scalable_vector_ty = layout.llvm_type(self.cx);
 
         unsafe {

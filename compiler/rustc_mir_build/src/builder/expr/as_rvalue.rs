@@ -634,10 +634,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
             );
             if let Operand::Move(to_drop) = value_operand {
                 let success = this.cfg.start_new_block();
+                let site = this.cfg.new_call_site();
                 this.cfg.terminate(
                     block,
                     outer_source_info,
-                    TerminatorKind::Drop {
+                    TerminatorKind::Drop { site,
                         place: to_drop,
                         target: success,
                         unwind: UnwindAction::Continue,

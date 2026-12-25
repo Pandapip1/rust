@@ -370,10 +370,11 @@ where
             // `async_drop_in_place` takes `obj: &mut T`.
             Operand::Copy(tcx.mk_place_field(pin_obj_local.into(), FieldIdx::ZERO, obj_ref_ty))
         };
+        let site = self.elaborator.patch().new_call_site();
         let call_drop_bb = self.new_block_with_statements(
             unwind_with_dead,
             vec![self.storage_live(fut)],
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::function_handle(tcx, async_drop_fn_def_id, &[drop_ty.into()], span),
                 args: [dummy_spanned(drop_arg)].into(),
                 destination: fut.into(),
@@ -395,10 +396,11 @@ where
                 place,
             ),
         );
+        let site = self.elaborator.patch().new_call_site();
         self.new_block_with_statements(
             unwind,
             vec![assign_obj_ref_place],
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::function_handle(
                     tcx,
                     pin_obj_new_unchecked_fn,
@@ -428,9 +430,10 @@ where
             user_ty: None,
             const_: Const::from_bool(tcx, false),
         }));
+        let site = self.elaborator.patch().new_call_site();
         self.elaborator.patch().patch_terminator(
             panic_bb,
-            TerminatorKind::Assert {
+            TerminatorKind::Assert { site,
                 cond: false_op,
                 expected: true,
                 msg: Box::new(msg),
@@ -563,10 +566,11 @@ where
         let context_ref_local = self.new_temp(context_ref_ty);
 
         let poll_fn = tcx.require_lang_item(LangItem::FuturePoll, source_info.span);
+        let site = self.elaborator.patch().new_call_site();
         let poll_bb = self.new_block_with_statements(
             unwind,
             Vec::new(),
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::function_handle(tcx, poll_fn, &[fut_ty.into()], source_info.span),
                 args: [
                     dummy_spanned(Operand::Move(fut_pin_local.into())),
@@ -586,13 +590,14 @@ where
             // Coroutine `transform_async_context` assumes that the local argument to `GetContext`
             // is not used once, so create a special temp for it.
             let entry_resume_local = self.new_temp(resume_arg_ty);
+            let site = self.elaborator.patch().new_call_site();
             self.new_block_with_statements(
                 unwind,
                 vec![self.assign(
                     entry_resume_local.into(),
                     Rvalue::Use(Operand::Move(resume_place), WithRetag::Yes),
                 )],
-                TerminatorKind::Call {
+                TerminatorKind::Call { site,
                     func: Operand::function_handle(
                         tcx,
                         get_context_fn,
@@ -612,6 +617,7 @@ where
         let fut_ref_local = self.new_temp(fut_ref_ty);
         let fut_pin_new_unchecked_fn =
             tcx.require_lang_item(LangItem::PinNewUnchecked, source_info.span);
+        let site = self.elaborator.patch().new_call_site();
         let pin_bb = self.new_block_with_statements(
             unwind,
             vec![self.assign(
@@ -622,7 +628,7 @@ where
                     fut_place,
                 ),
             )],
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::function_handle(
                     tcx,
                     fut_pin_new_unchecked_fn,
@@ -658,9 +664,10 @@ where
                 .patch()
                 .patch_terminator(bb, TerminatorKind::Goto { target: async_drop_bb });
         } else {
+            let site = self.elaborator.patch().new_call_site();
             self.elaborator.patch().patch_terminator(
                 bb,
-                TerminatorKind::Drop {
+                TerminatorKind::Drop { site,
                     place: self.place,
                     target: self.succ,
                     unwind: self.unwind.into_action(),
@@ -1238,6 +1245,7 @@ where
         let ref_place = self.new_temp(ref_ty);
         let unit_temp = Place::from(self.new_temp(tcx.types.unit));
 
+        let site = self.elaborator.patch().new_call_site();
         self.new_block_with_statements(
             unwind,
             vec![self.assign(
@@ -1248,7 +1256,7 @@ where
                     self.place,
                 ),
             )],
-            TerminatorKind::Call {
+            TerminatorKind::Call { site,
                 func: Operand::function_handle(tcx, drop_fn, &[ty.into()], self.source_info.span),
                 args: [dummy_spanned(Operand::Move(Place::from(ref_place)))].into(),
                 destination: unit_temp,
@@ -1337,9 +1345,10 @@ where
                 .patch()
                 .patch_terminator(drop_block, TerminatorKind::Goto { target: async_drop_bb });
         } else {
+            let site = self.elaborator.patch().new_call_site();
             self.elaborator.patch().patch_terminator(
                 drop_block,
-                TerminatorKind::Drop {
+                TerminatorKind::Drop { site,
                     place,
                     target: loop_block,
                     unwind: unwind.into_action(),
@@ -1582,9 +1591,10 @@ where
 
     #[instrument(level = "debug", skip(self), ret)]
     fn elaborated_drop_block(&mut self) -> BasicBlock {
+        let site = self.elaborator.patch().new_call_site();
         let blk = self.new_block(
             self.unwind,
-            TerminatorKind::Drop {
+            TerminatorKind::Drop { site,
                 place: self.place,
                 target: self.succ,
                 unwind: self.unwind.into_action(),
@@ -1601,9 +1611,10 @@ where
         if !unwind.is_cleanup() && self.check_if_can_async_drop(drop_ty, false) {
             self.build_async_drop(self.place, drop_ty, self.succ, unwind, self.dropline, false)
         } else {
+            let site = self.elaborator.patch().new_call_site();
             self.new_block(
                 unwind,
-                TerminatorKind::Drop {
+                TerminatorKind::Drop { site,
                     place: self.place,
                     target,
                     unwind: unwind.into_action(),

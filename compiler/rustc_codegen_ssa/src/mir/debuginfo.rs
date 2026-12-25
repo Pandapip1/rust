@@ -818,7 +818,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             None => bx.dbg_create_lexical_block(scope_data.span.lo(), parent_scope.dbg_scope),
         };
 
-        let inlined_at = scope_data.inlined.map(|(_, callsite_span)| {
+        let inlined_at = scope_data.inlined.map(|(_, callsite_span, _)| {
             let callsite_span = hygiene::walk_chain_collapsed(callsite_span, self.mir.span);
             let callsite_scope = parent_scope.adjust_dbg_scope_for_span(bx, callsite_span);
             let loc = bx.dbg_loc(callsite_scope, parent_scope.inlined_at, callsite_span);

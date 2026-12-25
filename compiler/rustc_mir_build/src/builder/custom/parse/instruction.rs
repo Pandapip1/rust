@@ -57,7 +57,7 @@ impl<'a, 'tcx> ParseCtxt<'a, 'tcx> {
                 Ok(TerminatorKind::UnwindTerminate(self.parse_unwind_terminate_reason(args[0])?))
             },
             @call(mir_drop, args) => {
-                Ok(TerminatorKind::Drop {
+                Ok(TerminatorKind::Drop { site: self.body.call_sites.built(),
                     place: self.parse_place(args[0])?,
                     target: self.parse_return_to(args[1])?,
                     unwind: self.parse_unwind_action(args[2])?,
@@ -171,7 +171,7 @@ impl<'a, 'tcx> ParseCtxt<'a, 'tcx> {
                         Ok(Spanned { node: self.parse_operand(*arg)?, span: self.thir.exprs[*arg].span  } )
                     )
                     .collect::<PResult<Box<[_]>>>()?;
-                Ok(TerminatorKind::Call {
+                Ok(TerminatorKind::Call { site: self.body.call_sites.built(),
                     func: fun,
                     args,
                     destination,
@@ -196,7 +196,7 @@ impl<'a, 'tcx> ParseCtxt<'a, 'tcx> {
                         Ok(Spanned { node: self.parse_operand(*arg)?, span: self.thir.exprs[*arg].span  } )
                     )
                     .collect::<PResult<Box<[_]>>>()?;
-                Ok(TerminatorKind::TailCall {
+                Ok(TerminatorKind::TailCall { site: self.body.call_sites.built(),
                     func: fun,
                     args,
                     fn_span: *fn_span,

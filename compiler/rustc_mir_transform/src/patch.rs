@@ -11,6 +11,7 @@ use tracing::debug;
 /// and replacement of terminators, and then apply the queued changes all at
 /// once with `apply`. This is useful for MIR transformation passes.
 pub(crate) struct MirPatch<'tcx> {
+    call_sites: CallSites,
     term_patch_map: FxHashMap<BasicBlock, TerminatorKind<'tcx>>,
     /// Set of statements that should be replaced by `Nop`.
     nop_statements: Vec<Location>,
@@ -37,6 +38,7 @@ impl<'tcx> MirPatch<'tcx> {
     /// Creates a new, empty patch.
     pub(crate) fn new(body: &Body<'tcx>) -> Self {
         let mut result = MirPatch {
+            call_sites: body.call_sites,
             term_patch_map: Default::default(),
             nop_statements: vec![],
             new_blocks: vec![],
@@ -186,6 +188,10 @@ impl<'tcx> MirPatch<'tcx> {
     }
 
     /// Queues the addition of a new temporary.
+    pub(crate) fn new_call_site(&mut self) -> CallSite {
+        self.call_sites.lowered()
+    }
+
     pub(crate) fn new_temp(&mut self, ty: Ty<'tcx>, span: Span) -> Local {
         let index = self.next_local + self.new_locals.len();
         self.new_locals.push(LocalDecl::new(ty, span));
@@ -255,6 +261,7 @@ impl<'tcx> MirPatch<'tcx> {
             body.local_decls.len(),
             self.new_locals
         );
+        body.call_sites = self.call_sites;
         debug!(
             "MirPatch: {} new blocks, starting from index {}",
             self.new_blocks.len(),

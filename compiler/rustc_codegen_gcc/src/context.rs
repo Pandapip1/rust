@@ -389,6 +389,8 @@ impl<'gcc, 'tcx> BackendTypes for CodegenCx<'gcc, 'tcx> {
     type DIScope = (); // FIXME(antoyo)
     type DILocation = Location<'gcc>;
     type DIVariable = (); // FIXME(antoyo)
+
+    type MeasurementNode = ();
 }
 
 impl<'gcc, 'tcx> MiscCodegenMethods<'tcx> for CodegenCx<'gcc, 'tcx> {
@@ -645,4 +647,21 @@ pub fn new_array_type<'gcc>(
     }
     #[cfg(not(feature = "master"))]
     context.new_array_type(location, typ, size)
+}
+
+impl<'gcc, 'tcx> rustc_codegen_ssa::traits::MeasurementCodegenMethods for CodegenCx<'gcc, 'tcx> {
+    fn measurement_ordinal(&self) {}
+
+    fn measurement_records(&self, _records: &[rustc_codegen_ssa::traits::MeasurementRecord<'_, ()>]) {}
+
+    fn measurement_call_site(
+        &self,
+        _context: &[rustc_codegen_ssa::traits::MeasurementFrame],
+        _point: &[rustc_codegen_ssa::traits::MeasurementAxis<()>],
+    ) {
+    }
+
+    fn set_entry_measurement_origin(&self, _records: Option<()>) {}
+
+    fn bind_measurement_loops(&self, _llfn: Self::Function, _loops: &[(Self::BasicBlock, u128, ())]) {}
 }

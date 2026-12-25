@@ -501,7 +501,7 @@ fn write_scope_tree(
         let child_data = &body.source_scopes[child];
         assert_eq!(child_data.parent_scope, Some(parent));
 
-        let (special, span) = if let Some((callee, callsite_span)) = child_data.inlined {
+        let (special, span) = if let Some((callee, callsite_span, _)) = child_data.inlined {
             (
                 format!(
                     " (inlined {}{})",

@@ -420,7 +420,8 @@ impl DropTree {
             let Some(block) = blocks[drop_idx] else { continue };
             match drop_node.data.kind {
                 DropKind::Value => {
-                    let terminator = TerminatorKind::Drop {
+                    let site = cfg.new_call_site();
+                    let terminator = TerminatorKind::Drop { site,
                         target: blocks[drop_node.next].unwrap(),
                         // The caller will handle this if needed.
                         unwind: UnwindAction::Terminate(UnwindTerminateReason::InCleanup),
@@ -1161,10 +1162,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                         unwind_drops.add_entry_point(block, unwind_entry_point);
 
                         let next = self.cfg.start_new_block();
+                        let site = self.cfg.new_call_site();
                         self.cfg.terminate(
                             block,
                             source_info,
-                            TerminatorKind::Drop {
+                            TerminatorKind::Drop { site,
                                 place: local.into(),
                                 target: next,
                                 unwind: UnwindAction::Continue,
@@ -1720,10 +1722,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let assign_unwind = self.cfg.start_new_cleanup_block();
         self.cfg.push_assign(assign_unwind, source_info, place, value.clone());
 
+        let site = self.cfg.new_call_site();
         self.cfg.terminate(
             block,
             source_info,
-            TerminatorKind::Drop {
+            TerminatorKind::Drop { site,
                 place,
                 target: assign,
                 unwind: UnwindAction::Cleanup(assign_unwind),
@@ -1750,10 +1753,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
         let source_info = self.source_info(span);
         let success_block = self.cfg.start_new_block();
 
+        let site = self.cfg.new_call_site();
         self.cfg.terminate(
             block,
             source_info,
-            TerminatorKind::Assert {
+            TerminatorKind::Assert { site,
                 cond,
                 expected,
                 msg: Box::new(msg),
@@ -1890,10 +1894,11 @@ where
                 }
 
                 let next = cfg.start_new_block();
+                let site = cfg.new_call_site();
                 cfg.terminate(
                     block,
                     source_info,
-                    TerminatorKind::Drop {
+                    TerminatorKind::Drop { site,
                         place: local.into(),
                         target: next,
                         unwind: UnwindAction::Continue,

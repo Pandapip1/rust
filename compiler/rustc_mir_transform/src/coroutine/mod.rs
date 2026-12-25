@@ -786,7 +786,8 @@ fn insert_panic_block<'tcx>(
     message: AssertMessage<'tcx>,
 ) -> BasicBlock {
     let assert_block = body.basic_blocks.next_index();
-    let kind = TerminatorKind::Assert {
+    let site = body.call_sites.lowered();
+    let kind = TerminatorKind::Assert { site,
         cond: Operand::Constant(Box::new(ConstOperand {
             span: body.span,
             user_ty: None,
@@ -1311,7 +1312,7 @@ impl<'tcx> Visitor<'tcx> for EnsureCoroutineFieldAssignmentsNeverAlias<'_> {
         // Checking for aliasing in terminators is probably overkill, but until we have actual
         // semantics, we should be conservative here.
         match &terminator.kind {
-            TerminatorKind::Call {
+            TerminatorKind::Call { site: _,
                 func,
                 args,
                 destination,

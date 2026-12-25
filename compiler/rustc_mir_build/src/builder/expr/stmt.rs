@@ -132,10 +132,11 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
 
                     unpack!(block = this.break_for_tail_call(block, &args, source_info));
 
+                    let site = this.cfg.new_call_site();
                     this.cfg.terminate(
                         block,
                         source_info,
-                        TerminatorKind::TailCall { func: fun, args, fn_span },
+                        TerminatorKind::TailCall { site, func: fun, args, fn_span },
                     );
 
                     this.cfg.start_new_block().unit()

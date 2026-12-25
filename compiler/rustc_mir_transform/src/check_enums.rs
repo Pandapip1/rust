@@ -33,6 +33,7 @@ impl<'tcx> crate::MirPass<'tcx> for CheckEnums {
         let typing_env = body.typing_env(tcx);
         let basic_blocks = body.basic_blocks.as_mut();
         let local_decls = &mut body.local_decls;
+        let call_sites = &mut body.call_sites;
 
         // This operation inserts new blocks. Each insertion changes the Location for all
         // statements/blocks after. Iterating or visiting the MIR in order would require updating
@@ -72,6 +73,7 @@ impl<'tcx> crate::MirPass<'tcx> for CheckEnums {
                             insert_direct_enum_check(
                                 tcx,
                                 local_decls,
+                                call_sites,
                                 basic_blocks,
                                 block,
                                 source_op,
@@ -85,6 +87,7 @@ impl<'tcx> crate::MirPass<'tcx> for CheckEnums {
                         EnumCheckType::Uninhabited => insert_uninhabited_enum_check(
                             tcx,
                             local_decls,
+                            call_sites,
                             &mut basic_blocks[block],
                             source_info,
                             new_block,
@@ -98,6 +101,7 @@ impl<'tcx> crate::MirPass<'tcx> for CheckEnums {
                         } => insert_niche_check(
                             tcx,
                             local_decls,
+                            call_sites,
                             &mut basic_blocks[block],
                             source_op,
                             valid_range,
@@ -341,6 +345,7 @@ fn insert_discr_cast_to_u128<'tcx>(
 fn insert_direct_enum_check<'tcx>(
     tcx: TyCtxt<'tcx>,
     local_decls: &mut IndexVec<Local, LocalDecl<'tcx>>,
+    call_sites: &mut CallSites,
     basic_blocks: &mut IndexVec<BasicBlock, BasicBlockData<'tcx>>,
     current_block: BasicBlock,
     source_op: Operand<'tcx>,
@@ -400,9 +405,10 @@ fn insert_direct_enum_check<'tcx>(
     });
 
     // Abort in case of an invalid enum discriminant.
+    let site = call_sites.lowered();
     basic_blocks[invalid_discr_block].terminator = Some(Terminator {
         source_info,
-        kind: TerminatorKind::Assert {
+        kind: TerminatorKind::Assert { site,
             cond: Operand::Constant(Box::new(ConstOperand {
                 span: source_info.span,
                 user_ty: None,
@@ -423,6 +429,7 @@ fn insert_direct_enum_check<'tcx>(
 fn insert_uninhabited_enum_check<'tcx>(
     tcx: TyCtxt<'tcx>,
     local_decls: &mut IndexVec<Local, LocalDecl<'tcx>>,
+    call_sites: &mut CallSites,
     block_data: &mut BasicBlockData<'tcx>,
     source_info: SourceInfo,
     new_block: BasicBlock,
@@ -444,9 +451,10 @@ fn insert_uninhabited_enum_check<'tcx>(
         ))),
     ));
 
+    let site = call_sites.lowered();
     block_data.terminator = Some(Terminator {
         source_info,
-        kind: TerminatorKind::Assert {
+        kind: TerminatorKind::Assert { site,
             cond: Operand::Copy(is_ok),
             expected: true,
             target: new_block,
@@ -469,6 +477,7 @@ fn insert_uninhabited_enum_check<'tcx>(
 fn insert_niche_check<'tcx>(
     tcx: TyCtxt<'tcx>,
     local_decls: &mut IndexVec<Local, LocalDecl<'tcx>>,
+    call_sites: &mut CallSites,
     block_data: &mut BasicBlockData<'tcx>,
     source_op: Operand<'tcx>,
     valid_range: WrappingRange,
@@ -528,9 +537,10 @@ fn insert_niche_check<'tcx>(
         ))),
     ));
 
+    let site = call_sites.lowered();
     block_data.terminator = Some(Terminator {
         source_info,
-        kind: TerminatorKind::Assert {
+        kind: TerminatorKind::Assert { site,
             cond: Operand::Copy(is_ok),
             expected: true,
             target: new_block,

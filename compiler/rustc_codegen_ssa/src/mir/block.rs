@@ -103,6 +103,7 @@ impl<'a, 'tcx> TerminatorCodegenHelper<'tcx> {
             let name = &format!("{:?}_cleanup_trampoline_{:?}", self.bb, target);
             let trampoline_llbb = Bx::append_block(fx.cx, fx.llfn, name);
             let mut trampoline_bx = Bx::build(fx.cx, trampoline_llbb);
+            fx.set_measurement_origin(&mut trampoline_bx, self.terminator.source_info.scope, None);
             trampoline_bx.cleanup_ret(self.funclet(fx).unwrap(), Some(lltarget));
             trampoline_llbb
         } else {
@@ -1601,6 +1602,8 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             None => return,
         };
         let bx = &mut Bx::build(self.cx, llbb);
+        let entry = self.entry_measurement_origin();
+        bx.set_measurement_origin(entry, None);
         debug!("codegen_block_as_unreachable({:?})", bb);
         bx.unreachable();
     }
@@ -1632,6 +1635,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             }
         };
 
+        self.set_measurement_origin(bx, terminator.source_info.scope, terminator.kind.call_site());
         self.set_debug_loc(bx, terminator.source_info);
         match terminator.kind {
             mir::TerminatorKind::UnwindResume => {
@@ -1663,7 +1667,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
                 MergingSucc::False
             }
 
-            mir::TerminatorKind::Drop { place, target, unwind, replace: _, drop } => {
+            mir::TerminatorKind::Drop { site: _, place, target, unwind, replace: _, drop } => {
                 assert!(
                     drop.is_none(),
                     "Async Drop must be expanded or reset to sync before codegen"
@@ -1679,7 +1683,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
                 )
             }
 
-            mir::TerminatorKind::Assert { ref cond, expected, ref msg, target, unwind } => self
+            mir::TerminatorKind::Assert { site: _, ref cond, expected, ref msg, target, unwind } => self
                 .codegen_assert_terminator(
                     helper,
                     bx,
@@ -1692,7 +1696,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
                     mergeable_succ(),
                 ),
 
-            mir::TerminatorKind::Call {
+            mir::TerminatorKind::Call { site: _,
                 ref func,
                 ref args,
                 destination,
@@ -1713,7 +1717,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
                 CallKind::Normal,
                 mergeable_succ(),
             ),
-            mir::TerminatorKind::TailCall { ref func, ref args, fn_span } => self
+            mir::TerminatorKind::TailCall { site: _, ref func, ref args, fn_span } => self
                 .codegen_call_terminator(
                     helper,
                     bx,
@@ -2176,9 +2180,15 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
     // FIXME(eddyb) rename this to `eh_pad_for_uncached`.
     fn landing_pad_for_uncached(&mut self, bb: mir::BasicBlock) -> Bx::BasicBlock {
         let llbb = self.llbb(bb);
+        let block = &self.mir.basic_blocks[bb];
+        let scope = block
+            .statements
+            .first()
+            .map_or(block.terminator().source_info.scope, |statement| statement.source_info.scope);
         if base::wants_new_eh_instructions(self.cx.sess()) {
             let cleanup_bb = Bx::append_block(self.cx, self.llfn, &format!("funclet_{bb:?}"));
             let mut cleanup_bx = Bx::build(self.cx, cleanup_bb);
+            self.set_measurement_origin(&mut cleanup_bx, scope, None);
             let funclet = cleanup_bx.cleanup_pad(None, &[]);
             cleanup_bx.br(llbb);
             self.funclets[bb] = Some(funclet);
@@ -2186,6 +2196,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
         } else {
             let cleanup_llbb = Bx::append_block(self.cx, self.llfn, "cleanup");
             let mut cleanup_bx = Bx::build(self.cx, cleanup_llbb);
+            self.set_measurement_origin(&mut cleanup_bx, scope, None);
 
             let llpersonality = self.cx.eh_personality();
             let (exn0, exn1) = cleanup_bx.cleanup_landing_pad(llpersonality);
@@ -2203,6 +2214,8 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
         self.unreachable_block.unwrap_or_else(|| {
             let llbb = Bx::append_block(self.cx, self.llfn, "unreachable");
             let mut bx = Bx::build(self.cx, llbb);
+            let entry = self.entry_measurement_origin();
+            bx.set_measurement_origin(entry, None);
             bx.unreachable();
             self.unreachable_block = Some(llbb);
             llbb
@@ -2293,6 +2306,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             llbb = Bx::append_block(self.cx, self.llfn, "cs_terminate");
 
             let mut cs_bx = Bx::build(self.cx, llbb);
+            self.set_terminate_measurement_origin(&mut cs_bx, reason);
 
             // For wasm InCleanup blocks, our catch_switch is nested within the
             // outer catchpad, so we need to provide it as the parent value to
@@ -2310,6 +2324,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             drop(cs_bx);
 
             bx = Bx::build(self.cx, cp_llbb);
+            self.set_terminate_measurement_origin(&mut bx, reason);
             let null =
                 bx.const_null(bx.type_ptr_ext(bx.cx().data_layout().instruction_address_space));
 
@@ -2343,6 +2358,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
         } else {
             llbb = Bx::append_block(self.cx, self.llfn, "terminate");
             bx = Bx::build(self.cx, llbb);
+            self.set_terminate_measurement_origin(&mut bx, reason);
 
             let llpersonality = self.cx.eh_personality();
             bx.filter_landing_pad(llpersonality);

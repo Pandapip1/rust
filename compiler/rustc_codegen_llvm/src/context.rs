@@ -97,6 +97,9 @@ pub(crate) struct FullCx<'ll, 'tcx> {
 
     pub codegen_unit: &'tcx CodegenUnit<'tcx>,
 
+    /// The measurement origin of the entry of the function being codegened.
+    pub measurement_entry: Cell<Option<&'ll llvm::Metadata>>,
+
     /// Cache instances of monomorphic and polymorphic items
     pub instances: RefCell<FxHashMap<Instance<'tcx>, &'ll Value>>,
     /// Cache instances of intrinsics
@@ -679,6 +682,7 @@ impl<'ll, 'tcx> CodegenCx<'ll, 'tcx> {
                 use_dll_storage_attrs,
                 tls_model,
                 codegen_unit,
+                measurement_entry: Cell::new(None),
                 instances: Default::default(),
                 intrinsic_instances: Default::default(),
                 vtables: Default::default(),

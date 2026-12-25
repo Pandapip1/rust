@@ -452,6 +452,17 @@ impl<'tcx> Terminator<'tcx> {
 }
 
 impl<'tcx> TerminatorKind<'tcx> {
+    /// The identity of the call this terminator makes, for the terminators that make one.
+    pub fn call_site(&self) -> Option<CallSite> {
+        match *self {
+            TerminatorKind::Call { site, .. }
+            | TerminatorKind::TailCall { site, .. }
+            | TerminatorKind::Drop { site, .. }
+            | TerminatorKind::Assert { site, .. } => Some(site),
+            _ => None,
+        }
+    }
+
     /// Returns a simple string representation of a `TerminatorKind` variant, independent of any
     /// values it might hold (e.g. `TerminatorKind::Call` always returns `"Call"`).
     pub const fn name(&self) -> &'static str {

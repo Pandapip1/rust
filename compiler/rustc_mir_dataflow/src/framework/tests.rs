@@ -33,7 +33,7 @@ fn mock_body<'tcx>() -> mir::Body<'tcx> {
     block(1, mir::TerminatorKind::Return);
     block(
         2,
-        mir::TerminatorKind::Call {
+        mir::TerminatorKind::Call { site: mir::CallSite::Built(0),
             func: mir::Operand::Copy(dummy_place.clone()),
             args: [].into(),
             destination: dummy_place.clone(),
@@ -47,7 +47,7 @@ fn mock_body<'tcx>() -> mir::Body<'tcx> {
     block(0, mir::TerminatorKind::Return);
     block(
         4,
-        mir::TerminatorKind::Call {
+        mir::TerminatorKind::Call { site: mir::CallSite::Built(1),
             func: mir::Operand::Copy(dummy_place.clone()),
             args: [].into(),
             destination: dummy_place.clone(),

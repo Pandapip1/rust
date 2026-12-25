@@ -104,9 +104,10 @@ pub(crate) fn check_pointers<'tcx, F>(
                     &mut block_data.statements,
                     source_info,
                 );
+                let site = body.call_sites.lowered();
                 block_data.terminator = Some(Terminator {
                     source_info,
-                    kind: TerminatorKind::Assert {
+                    kind: TerminatorKind::Assert { site,
                         cond: pointer_check.cond,
                         expected: true,
                         target: new_block,

@@ -5,7 +5,10 @@ use rustc_errors::ErrorGuaranteed;
 
 use rustc_span::{Ident, Span};
 
-use super::{Body, MeasurementKey, MeasurementRegionKind, OUTERMOST_SOURCE_SCOPE, SourceScope};
+use super::{
+    Body, CallSite, MeasurementKey, MeasurementRegionKind, OUTERMOST_SOURCE_SCOPE, SourceScope,
+    UnwindTerminateReason,
+};
 use crate::ty::{self, Instance, TyCtxt};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, StableHash)]
@@ -23,10 +26,18 @@ impl MeasurementRegionKind<'_> {
     }
 }
 
+/// A call made by an instance: a call-producing MIR terminator, or a call codegen adds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, StableHash)]
+pub enum Site {
+    Mir(CallSite),
+    Terminate(UnwindTerminateReason),
+}
+
 #[derive(StableHash)]
 enum Identity<'tcx> {
     Instance(Instance<'tcx>),
     Region(Instance<'tcx>, Region),
+    Site(Instance<'tcx>, Site),
 }
 
 impl Identity<'_> {
@@ -45,6 +56,15 @@ pub fn instance_id<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>) -> Fingerp
 
 pub fn region_id<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, region: Region) -> Fingerprint {
     Identity::Region(instance, region).fingerprint(tcx)
+}
+
+pub fn site_id<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, site: Site) -> Fingerprint {
+    Identity::Site(instance, site).fingerprint(tcx)
+}
+
+/// The 128-bit value of an identity, as LLVM metadata and the measurement tools carry it.
+pub fn id(fingerprint: Fingerprint) -> u128 {
+    u128::from_le_bytes(fingerprint.to_le_bytes())
 }
 
 #[derive(Clone, Copy, Debug, StableHash)]

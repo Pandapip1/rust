@@ -551,7 +551,7 @@ macro_rules! make_mir_visitor {
                         self.visit_operand(discr, location);
                     }
 
-                    TerminatorKind::Drop {
+                    TerminatorKind::Drop { site: _,
                         place,
                         target: _,
                         unwind: _,
@@ -565,7 +565,7 @@ macro_rules! make_mir_visitor {
                         );
                     }
 
-                    TerminatorKind::Call {
+                    TerminatorKind::Call { site: _,
                         func,
                         args,
                         destination,
@@ -586,7 +586,7 @@ macro_rules! make_mir_visitor {
                         );
                     }
 
-                    TerminatorKind::TailCall { func, args, fn_span } => {
+                    TerminatorKind::TailCall { site: _, func, args, fn_span } => {
                         self.visit_span($(& $mutability)? *fn_span);
                         self.visit_operand(func, location);
                         for arg in args {
@@ -594,7 +594,7 @@ macro_rules! make_mir_visitor {
                         }
                     },
 
-                    TerminatorKind::Assert { cond, expected: _, msg, target: _, unwind: _ } => {
+                    TerminatorKind::Assert { site: _, cond, expected: _, msg, target: _, unwind: _ } => {
                         self.visit_operand(cond, location);
                         self.visit_assert_message(msg, location);
                     }

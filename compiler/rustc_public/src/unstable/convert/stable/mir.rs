@@ -755,14 +755,14 @@ impl<'tcx> Stable<'tcx> for mir::TerminatorKind<'tcx> {
             mir::TerminatorKind::UnwindTerminate(_) => TerminatorKind::Abort,
             mir::TerminatorKind::Return => TerminatorKind::Return,
             mir::TerminatorKind::Unreachable => TerminatorKind::Unreachable,
-            mir::TerminatorKind::Drop { place, target, unwind, replace: _, drop: _ } => {
+            mir::TerminatorKind::Drop { site: _, place, target, unwind, replace: _, drop: _ } => {
                 TerminatorKind::Drop {
                     place: place.stable(tables, cx),
                     target: target.as_usize(),
                     unwind: unwind.stable(tables, cx),
                 }
             }
-            mir::TerminatorKind::Call {
+            mir::TerminatorKind::Call { site: _,
                 func,
                 args,
                 destination,
@@ -777,8 +777,8 @@ impl<'tcx> Stable<'tcx> for mir::TerminatorKind<'tcx> {
                 target: target.map(|t| t.as_usize()),
                 unwind: unwind.stable(tables, cx),
             },
-            mir::TerminatorKind::TailCall { func: _, args: _, fn_span: _ } => unimplemented!(),
-            mir::TerminatorKind::Assert { cond, expected, msg, target, unwind } => {
+            mir::TerminatorKind::TailCall { site: _, func: _, args: _, fn_span: _ } => unimplemented!(),
+            mir::TerminatorKind::Assert { site: _, cond, expected, msg, target, unwind } => {
                 TerminatorKind::Assert {
                     cond: cond.stable(tables, cx),
                     expected: *expected,

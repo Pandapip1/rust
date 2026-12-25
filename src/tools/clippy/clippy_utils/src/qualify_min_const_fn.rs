@@ -358,7 +358,7 @@ fn check_terminator<'tcx>(
         TerminatorKind::CoroutineDrop | TerminatorKind::Yield { .. } => {
             Err((span, "const fn coroutines are unstable".into()))
         },
-        TerminatorKind::Call {
+        TerminatorKind::Call { site: _,
             func,
             args,
             call_source: _,
@@ -367,7 +367,7 @@ fn check_terminator<'tcx>(
             unwind: _,
             fn_span: _,
         }
-        | TerminatorKind::TailCall { func, args, fn_span: _ } => {
+        | TerminatorKind::TailCall { site: _, func, args, fn_span: _ } => {
             let fn_ty = func.ty(body, cx.tcx);
             if let ty::FnDef(fn_def_id, fn_substs) = fn_ty.kind() {
                 // FIXME: when analyzing a function with generic parameters, we may not have enough information to
@@ -415,7 +415,7 @@ fn check_terminator<'tcx>(
                 Err((span, "can only call other const fns within const fn".into()))
             }
         },
-        TerminatorKind::Assert {
+        TerminatorKind::Assert { site: _,
             cond,
             expected: _,
             msg: _,

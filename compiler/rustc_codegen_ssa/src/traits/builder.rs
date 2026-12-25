@@ -46,6 +46,7 @@ pub trait BuilderMethods<'a, 'tcx>:
     + IntrinsicCallBuilderMethods<'tcx>
     + AsmBuilderMethods<'tcx>
     + StaticBuilderMethods
+    + MeasurementBuilderMethods
 {
     // `BackendTypes` is a supertrait of both `CodegenMethods` and
     // `BuilderMethods`. This bound ensures all impls agree on the associated
@@ -61,6 +62,7 @@ pub trait BuilderMethods<'a, 'tcx>:
             DIScope = Self::DIScope,
             DILocation = Self::DILocation,
             DIVariable = Self::DIVariable,
+            MeasurementNode = Self::MeasurementNode,
         >;
 
     fn build(cx: &'a Self::CodegenCx, llbb: Self::BasicBlock) -> Self;

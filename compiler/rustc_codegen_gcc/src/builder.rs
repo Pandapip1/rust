@@ -499,6 +499,8 @@ impl<'gcc, 'tcx> BackendTypes for Builder<'_, 'gcc, 'tcx> {
     type DIScope = <CodegenCx<'gcc, 'tcx> as BackendTypes>::DIScope;
     type DILocation = <CodegenCx<'gcc, 'tcx> as BackendTypes>::DILocation;
     type DIVariable = <CodegenCx<'gcc, 'tcx> as BackendTypes>::DIVariable;
+
+    type MeasurementNode = <CodegenCx<'gcc, 'tcx> as BackendTypes>::MeasurementNode;
 }
 
 fn set_rvalue_location<'a, 'gcc, 'tcx>(
@@ -2524,4 +2526,10 @@ fn get_maybe_pointer_size(value: RValue<'_>) -> u32 {
 fn get_maybe_pointer_size(value: RValue<'_>) -> u32 {
     let type_ = value.get_type();
     if type_.get_pointee().is_some() { size_of::<*const ()>() as _ } else { type_.get_size() }
+}
+
+impl<'a, 'gcc, 'tcx> rustc_codegen_ssa::traits::MeasurementBuilderMethods
+    for Builder<'a, 'gcc, 'tcx>
+{
+    fn set_measurement_origin(&mut self, _records: (), _call_sites: Option<()>) {}
 }

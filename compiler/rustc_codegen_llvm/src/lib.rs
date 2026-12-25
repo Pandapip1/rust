@@ -64,6 +64,7 @@ mod intrinsic;
 mod llvm;
 mod llvm_util;
 mod macros;
+mod measurement_origin;
 mod mono_item;
 mod type_;
 mod type_of;

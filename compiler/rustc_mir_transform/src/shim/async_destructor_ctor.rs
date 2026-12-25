@@ -83,6 +83,7 @@ pub(super) fn build_async_drop_shim<'tcx>(
         tcx.mk_place_field(coroutine_layout, FieldIdx::new(0), drop_ptr_ty);
 
     let return_block = BasicBlock::new(1);
+    let mut call_sites = CallSites::default();
     let mut blocks = IndexVec::with_capacity(2);
     let block = |blocks: &mut IndexVec<_, _>, kind| {
         blocks.push(BasicBlockData::new(
@@ -94,6 +95,7 @@ pub(super) fn build_async_drop_shim<'tcx>(
         &mut blocks,
         if needs_sync_drop {
             TerminatorKind::Drop {
+                site: call_sites.built(),
                 place: tcx.mk_place_deref(coroutine_layout_dropee),
                 target: return_block,
                 unwind: UnwindAction::Continue,
@@ -109,6 +111,7 @@ pub(super) fn build_async_drop_shim<'tcx>(
     let source = MirSource::from_shim(ty::ShimKind::AsyncDropGlue(def_id, ty));
     let mut body =
         new_body(source, blocks, local_decls_for_sig(&sig, span), sig.inputs().len(), span);
+    body.call_sites = call_sites;
 
     body.coroutine = Some(Box::new(CoroutineInfo::initial(
         coroutine_kind,
@@ -378,6 +381,7 @@ fn build_adrop_for_adrop_shim<'tcx>(
     let cor_pin_ty = Ty::new_adt(tcx, pin_adt_ref, tcx.mk_args(&[cor_ref.into()]));
     let cor_pin_place = Place::from(locals.push(LocalDecl::new(cor_pin_ty, span)));
 
+    let mut call_sites = CallSites::default();
     let pin_fn = tcx.require_lang_item(LangItem::PinNewUnchecked, span);
     // call Pin<FutTy>::new_unchecked(&mut impl_cor)
     blocks.push(BasicBlockData::new_stmts(
@@ -385,6 +389,7 @@ fn build_adrop_for_adrop_shim<'tcx>(
         Some(Terminator {
             source_info,
             kind: TerminatorKind::Call {
+                site: call_sites.built(),
                 func: Operand::function_handle(tcx, pin_fn, &[cor_ref.into()], span),
                 args: [dummy_spanned(Operand::Move(cor_ref_place))].into(),
                 destination: cor_pin_place,
@@ -406,6 +411,7 @@ fn build_adrop_for_adrop_shim<'tcx>(
         Some(Terminator {
             source_info,
             kind: TerminatorKind::Call {
+                site: call_sites.built(),
                 func: Operand::function_handle(tcx, poll_fn, &[impl_ty.into()], span),
                 args: [
                     dummy_spanned(Operand::Move(cor_pin_place)),
@@ -430,6 +436,7 @@ fn build_adrop_for_adrop_shim<'tcx>(
 
     let source = MirSource::from_shim(shim);
     let mut body = new_body(source, blocks, locals, sig.inputs().len(), span);
+    body.call_sites = call_sites;
     body.phase = MirPhase::Runtime(RuntimePhase::Initial);
     return body;
 }

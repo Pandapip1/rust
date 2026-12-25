@@ -85,7 +85,7 @@ fn add_move_for_packed_drop<'tcx>(
     is_cleanup: bool,
 ) {
     debug!("add_move_for_packed_drop({:?} @ {:?})", terminator, loc);
-    let TerminatorKind::Drop { ref place, target, unwind, replace, drop } = terminator.kind else {
+    let TerminatorKind::Drop { site: _, ref place, target, unwind, replace, drop } = terminator.kind else {
         unreachable!();
     };
 
@@ -105,9 +105,10 @@ fn add_move_for_packed_drop<'tcx>(
 
     patch.add_statement(loc, StatementKind::StorageLive(temp));
     patch.add_assign(loc, Place::from(temp), Rvalue::Use(Operand::Move(*place), WithRetag::Yes));
+    let site = patch.new_call_site();
     patch.patch_terminator(
         loc.block,
-        TerminatorKind::Drop {
+        TerminatorKind::Drop { site,
             place: Place::from(temp),
             target: storage_dead_block,
             unwind,

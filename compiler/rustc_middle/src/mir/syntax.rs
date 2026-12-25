@@ -622,6 +622,38 @@ pub struct CopyNonOverlapping<'tcx> {
 }
 
 /// Represents how a [`TerminatorKind::Call`] was constructed.
+/// The identity of a call-producing terminator within the body that created it. Inlining
+/// keeps it, so with the instance owning the terminator's scope it names the call everywhere.
+#[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, PartialEq, Eq, Hash, StableHash)]
+#[derive(TypeFoldable, TypeVisitable)]
+pub enum CallSite {
+    /// Created when the body was built.
+    Built(u32),
+    /// Created by a compiler lowering after the body was built.
+    Lowered(u32),
+}
+
+/// Allocates the call sites of one body.
+#[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, Default, StableHash)]
+#[derive(TypeFoldable, TypeVisitable)]
+pub struct CallSites {
+    next: u32,
+}
+
+impl CallSites {
+    pub fn built(&mut self) -> CallSite {
+        let site = CallSite::Built(self.next);
+        self.next += 1;
+        site
+    }
+
+    pub fn lowered(&mut self) -> CallSite {
+        let site = CallSite::Lowered(self.next);
+        self.next += 1;
+        site
+    }
+}
+
 /// Used only for diagnostics.
 #[derive(Clone, Copy, TyEncodable, TyDecodable, Debug, PartialEq, StableHash)]
 #[derive(TypeFoldable, TypeVisitable)]
@@ -773,6 +805,7 @@ pub enum TerminatorKind<'tcx> {
         replace: bool,
         /// Cleanup to be done if the coroutine is dropped at this suspend point (for async drop).
         drop: Option<BasicBlock>,
+        site: CallSite,
     },
 
     /// Roughly speaking, evaluates the `func` operand and the arguments, and starts execution of
@@ -809,6 +842,7 @@ pub enum TerminatorKind<'tcx> {
         /// This `Span` is the span of the function, without the dot and receiver
         /// e.g. `foo(a, b)` in `x.foo(a, b)`
         fn_span: Span,
+        site: CallSite,
     },
 
     /// Tail call.
@@ -839,6 +873,7 @@ pub enum TerminatorKind<'tcx> {
         /// This `Span` is the span of the function, without the dot and receiver
         /// (e.g. `foo(a, b)` in `x.foo(a, b)`
         fn_span: Span,
+        site: CallSite,
     },
 
     /// Evaluates the operand, which must have type `bool`. If it is not equal to `expected`,
@@ -858,6 +893,7 @@ pub enum TerminatorKind<'tcx> {
         msg: Box<AssertMessage<'tcx>>,
         target: BasicBlock,
         unwind: UnwindAction,
+        site: CallSite,
     },
 
     /// Marks a suspend point.
