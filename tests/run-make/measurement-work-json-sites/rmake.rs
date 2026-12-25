@@ -20,6 +20,7 @@ fn main() {
         .input("main.rs")
         .crate_name("main")
         .opt()
+        .arg("-Cdebuginfo=line-tables-only")
         .lto("thin")
         .extern_("metrics", rust_lib_name("metrics"))
         .arg("-Zunstable-options")
@@ -35,13 +36,16 @@ fn main() {
         let roots = strings(&site["root"]);
         assert!(roots.iter().all(|root| root.contains("root_")), "{site}");
         let regions = strings(&site["region"]);
-        assert!(site["file"].as_str().unwrap().ends_with("main.rs"), "{site}");
+        let file = site["file"].as_str().unwrap_or_else(|| panic!("a file under line tables: {site}"));
+        assert!(!file.is_empty(), "{site}");
         assert!(site["line"].as_u64().unwrap() > 0, "{site}");
+        let own = file.ends_with("main.rs");
         assert!(["block", "loop", "libc"].contains(&site["kind"].as_str().unwrap()), "{site}");
         assert!(!site["k"].as_str().unwrap().is_empty(), "{site}");
-        loop_region |= roots.len() == 1 && regions == ["lp"];
-        root_a_site |= roots.len() == 1 && roots[0].ends_with("root_a");
-        leaf_site |= roots.len() == 2
+        loop_region |= own && roots.len() == 1 && regions == ["lp"];
+        root_a_site |= own && roots.len() == 1 && roots[0].ends_with("root_a");
+        leaf_site |= own
+            && roots.len() == 2
             && roots.iter().any(|root| root.ends_with("root_a"))
             && roots.iter().any(|root| root.ends_with("root_b"));
     }
