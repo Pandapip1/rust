@@ -6,6 +6,7 @@
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/Analysis/Lint.h"
+#include "llvm/Analysis/MeasurementGraph.h"
 #include "llvm/Analysis/ModuleSummaryAnalysis.h"
 #include "llvm/Analysis/ProfileSummaryInfo.h"
 #include "llvm/Analysis/TargetLibraryInfo.h"
@@ -21,6 +22,8 @@
 #include "llvm/CodeGen/CommandFlags.h"
 #include "llvm/IR/AssemblyAnnotationWriter.h"
 #include "llvm/IR/AutoUpgrade.h"
+#include "llvm/IR/DiagnosticInfo.h"
+#include "llvm/IR/DiagnosticPrinter.h"
 #include "llvm/IR/LegacyPassManager.h"
 #include "llvm/IR/PassManager.h"
 #include "llvm/IR/Verifier.h"
@@ -54,6 +57,7 @@
 #include "llvm/Transforms/Instrumentation/InstrProfiling.h"
 #include "llvm/Transforms/Instrumentation/MeasurementPlacement.h"
 #include "llvm/Transforms/Instrumentation/MeasurementReachability.h"
+#include "llvm/Transforms/Instrumentation/MeasurementSolve.h"
 #include "llvm/Transforms/Instrumentation/MemorySanitizer.h"
 #include "llvm/Transforms/Instrumentation/RealtimeSanitizer.h"
 #include "llvm/Transforms/Instrumentation/ThreadSanitizer.h"
@@ -784,7 +788,130 @@ extern "C" void LLVMRustSetByteCosts(LLVMValueRef Fn,
   }
 }
 
-extern "C" void LLVMRustPlaceMeasurements(LLVMModuleRef M) {
+static void assignMeasurementGuids(Module &Mod) {
+  ModuleAnalysisManager MAM;
+  PassBuilder PB;
+  PB.registerModuleAnalyses(MAM);
+  ModulePassManager MPM;
+  MPM.addPass(AssignGUIDPass());
+  MPM.run(Mod, MAM);
+}
+
+extern "C" void LLVMRustMeasurementAssignGuids(LLVMModuleRef M) {
+  assignMeasurementGuids(*unwrap(M));
+}
+
+namespace {
+
+constexpr StringLiteral PlacementPassName = "measurement-placement";
+constexpr StringLiteral PlacedAddName = "PlacedAdd";
+
+struct PlacedAddRemarkData {
+  bool HasLocation;
+  std::string File;
+  unsigned Line;
+  std::vector<std::pair<std::string, std::string>> Args;
+};
+
+// Stands between the context and its diagnostic handler while measurements are
+// placed or summarized: it collects the PlacedAdd remarks and every error, and
+// passes everything on to the handler it replaced.
+class MeasurementDiagnostics final : public DiagnosticHandler {
+  std::unique_ptr<DiagnosticHandler> Inner;
+
+public:
+  std::vector<PlacedAddRemarkData> PlacedAdds;
+  std::string Errors;
+
+  explicit MeasurementDiagnostics(std::unique_ptr<DiagnosticHandler> Inner)
+      : Inner(std::move(Inner)) {}
+
+  std::unique_ptr<DiagnosticHandler> takeInner() { return std::move(Inner); }
+
+  bool handleDiagnostics(const DiagnosticInfo &DI) override {
+    if (DI.getSeverity() == DS_Error) {
+      raw_string_ostream OS(Errors);
+      DiagnosticPrinterRawOStream DP(OS);
+      DI.print(DP);
+      OS << "\n";
+      if (Inner)
+        Inner->handleDiagnostics(DI);
+      return true;
+    }
+    if (const auto *Remark = dyn_cast<DiagnosticInfoOptimizationBase>(&DI);
+        Remark && Remark->getPassName() == PlacementPassName) {
+      if (Remark->getRemarkName() == PlacedAddName) {
+        PlacedAddRemarkData Data;
+        DiagnosticLocation Location = Remark->getLocation();
+        Data.HasLocation = Location.isValid();
+        if (Data.HasLocation) {
+          Data.File = Location.getRelativePath().str();
+          Data.Line = Location.getLine();
+        } else {
+          Data.Line = 0;
+        }
+        for (const auto &Arg : Remark->getArgs())
+          Data.Args.emplace_back(Arg.Key, Arg.Val);
+        PlacedAdds.push_back(std::move(Data));
+      }
+      return !Inner || !Inner->isPassedOptRemarkEnabled(PlacementPassName) ||
+             Inner->handleDiagnostics(DI);
+    }
+    return Inner && Inner->handleDiagnostics(DI);
+  }
+
+  bool isAnalysisRemarkEnabled(StringRef PassName) const override {
+    return Inner && Inner->isAnalysisRemarkEnabled(PassName);
+  }
+
+  bool isMissedOptRemarkEnabled(StringRef PassName) const override {
+    return Inner && Inner->isMissedOptRemarkEnabled(PassName);
+  }
+
+  bool isPassedOptRemarkEnabled(StringRef PassName) const override {
+    return PassName == PlacementPassName ||
+           (Inner && Inner->isPassedOptRemarkEnabled(PassName));
+  }
+
+  bool isAnyRemarkEnabled() const override { return true; }
+};
+
+class ScopedMeasurementDiagnostics {
+  LLVMContext &Context;
+  MeasurementDiagnostics *Handler;
+
+public:
+  explicit ScopedMeasurementDiagnostics(LLVMContext &Context)
+      : Context(Context) {
+    auto Installed =
+        std::make_unique<MeasurementDiagnostics>(Context.getDiagnosticHandler());
+    Handler = Installed.get();
+    Context.setDiagnosticHandler(std::move(Installed));
+  }
+
+  ~ScopedMeasurementDiagnostics() {
+    Context.setDiagnosticHandler(Handler->takeInner());
+  }
+
+  ScopedMeasurementDiagnostics(const ScopedMeasurementDiagnostics &) = delete;
+  ScopedMeasurementDiagnostics &
+  operator=(const ScopedMeasurementDiagnostics &) = delete;
+
+  MeasurementDiagnostics *operator->() const { return Handler; }
+};
+
+} // namespace
+
+using LLVMRustVisitPlacedAdd = void (*)(void *, bool, const char *, size_t,
+                                        unsigned, size_t, const char *const *,
+                                        const size_t *, const char *const *,
+                                        const size_t *);
+
+extern "C" LLVMRustResult
+LLVMRustPlaceMeasurements(LLVMModuleRef M, void *Context,
+                          LLVMRustVisitPlacedAdd Visit) {
+  Module &Mod = *unwrap(M);
+  ScopedMeasurementDiagnostics Diagnostics(Mod.getContext());
   LoopAnalysisManager LAM;
   FunctionAnalysisManager FAM;
   CGSCCAnalysisManager CGAM;
@@ -797,7 +924,188 @@ extern "C" void LLVMRustPlaceMeasurements(LLVMModuleRef M) {
   PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
   ModulePassManager MPM;
   MPM.addPass(createModuleToFunctionPassAdaptor(MeasurementPlacementPass()));
-  MPM.run(*unwrap(M), MAM);
+  MPM.run(Mod, MAM);
+  if (!Diagnostics->Errors.empty()) {
+    LLVMRustSetLastError(Diagnostics->Errors.c_str());
+    return LLVMRustResult::Failure;
+  }
+  for (const PlacedAddRemarkData &Add : Diagnostics->PlacedAdds) {
+    SmallVector<const char *> Keys, Values;
+    SmallVector<size_t> KeyLens, ValueLens;
+    for (const auto &[Key, Value] : Add.Args) {
+      Keys.push_back(Key.data());
+      KeyLens.push_back(Key.size());
+      Values.push_back(Value.data());
+      ValueLens.push_back(Value.size());
+    }
+    Visit(Context, Add.HasLocation, Add.File.data(), Add.File.size(), Add.Line,
+          Keys.size(), Keys.data(), KeyLens.data(), Values.data(),
+          ValueLens.data());
+  }
+  return LLVMRustResult::Success;
+}
+
+extern "C" void LLVMRustSetMeasurementMinIteration(LLVMModuleRef M,
+                                                   const LLVMValueRef *Accumulators,
+                                                   const uint64_t *Regions,
+                                                   size_t Count) {
+  Module &Mod = *unwrap(M);
+  LLVMContext &Ctx = Mod.getContext();
+  constexpr unsigned IdBits = 128;
+  NamedMDNode *Named =
+      Mod.getOrInsertNamedMetadata("llvm.measurement.min_iteration");
+  for (size_t Idx = 0; Idx != Count; ++Idx) {
+    APInt Id(IdBits, ArrayRef<uint64_t>(Regions + 2 * Idx, 2));
+    Metadata *Entry[] = {
+        ConstantAsMetadata::get(cast<Constant>(unwrap(Accumulators[Idx]))),
+        ConstantAsMetadata::get(ConstantInt::get(Ctx, Id))};
+    Named->addOperand(MDNode::get(Ctx, Entry));
+  }
+}
+
+using LLVMRustVisitCostClass = void (*)(void *, size_t, size_t, size_t);
+
+extern "C" LLVMRustResult
+LLVMRustVisitMeasurementCostClasses(LLVMValueRef FunctionValue, void *Context,
+                                    LLVMRustVisitCostClass Visit) {
+  const auto &F = *cast<Function>(unwrap(FunctionValue));
+  Expected<MeasurementCostClasses> Classes = computeMeasurementCostClasses(F);
+  if (!Classes) {
+    LLVMRustSetLastError(toString(Classes.takeError()).c_str());
+    return LLVMRustResult::Failure;
+  }
+  size_t Block = 0;
+  for (const auto &[BB, Lists] : *Classes) {
+    DenseMap<const Instruction *, size_t> ClassOf;
+    for (auto [Class, List] : enumerate(Lists))
+      for (const Instruction *I : List)
+        ClassOf[I] = Class;
+    size_t Index = 0;
+    for (const Instruction &I : *BB)
+      Visit(Context, Block, ClassOf.at(&I), Index++);
+    ++Block;
+  }
+  return LLVMRustResult::Success;
+}
+
+extern "C" void LLVMRustSetClassCosts(LLVMBasicBlockRef Block,
+                                      const uint32_t *Classes,
+                                      const LLVMValueRef *Accumulators,
+                                      const uint64_t *Costs, size_t Count) {
+  BasicBlock &BB = *unwrap(Block);
+  LLVMContext &Ctx = BB.getContext();
+  SmallVector<Metadata *> Operands;
+  for (size_t Idx = 0; Idx != Count; ++Idx) {
+    Operands.push_back(ConstantAsMetadata::get(
+        ConstantInt::get(Type::getInt32Ty(Ctx), Classes[Idx])));
+    Operands.push_back(
+        ConstantAsMetadata::get(cast<Constant>(unwrap(Accumulators[Idx]))));
+    Operands.push_back(ConstantAsMetadata::get(
+        ConstantInt::get(Type::getInt64Ty(Ctx), Costs[Idx])));
+  }
+  BB.getTerminator()->setMetadata("measurement.class_cost",
+                                  MDNode::get(Ctx, Operands));
+}
+
+extern "C" LLVMRustResult LLVMRustMeasurementModuleSummary(LLVMModuleRef M,
+                                                           RustStringRef Buffer) {
+  Module &Mod = *unwrap(M);
+  assignMeasurementGuids(Mod);
+  ScopedMeasurementDiagnostics Diagnostics(Mod.getContext());
+  ProfileSummaryInfo PSI(Mod);
+  ModuleSummaryIndex Index = buildModuleSummaryIndex(Mod, nullptr, &PSI);
+  if (!Diagnostics->Errors.empty()) {
+    LLVMRustSetLastError(Diagnostics->Errors.c_str());
+    return LLVMRustResult::Failure;
+  }
+  ModuleHash Hash = {};
+  RawRustStringOstream OS(Buffer);
+  writeThinLinkBitcodeToFile(Mod, OS, Index, Hash);
+  return LLVMRustResult::Success;
+}
+
+extern "C" void LLVMRustVisitMeasurementFunctions(
+    LLVMModuleRef M, void *Context,
+    void (*Visit)(void *, uint64_t, const char *, size_t, bool, const char *,
+                  size_t)) {
+  for (const Function &F : *unwrap(M)) {
+    if (F.isIntrinsic())
+      continue;
+    GlobalValue::GUID GUID =
+        F.isDeclaration() ? GlobalValue::getGUIDAssumingExternalLinkage(F.getName())
+                          : F.getGUID();
+    StringRef Roots =
+        F.getFnAttribute(FunctionSummary::MeasurementRootAttribute)
+            .getValueAsString();
+    Visit(Context, GUID, F.getName().data(), F.getName().size(),
+          !F.isDeclaration() && !F.hasLocalLinkage(), Roots.data(),
+          Roots.size());
+  }
+}
+
+struct LLVMRustMeasurementSolution {
+  MeasurementSolution Solution;
+};
+
+extern "C" LLVMRustMeasurementSolution *LLVMRustSolveMeasurement(
+    const char *const *Names, const size_t *NameLens, const char *const *Buffers,
+    const size_t *BufferLens, size_t Count, const char *const *Accumulators,
+    const size_t *AccumulatorLens, const uint64_t *Regions, size_t NamedCount,
+    const uint64_t *Exported, size_t ExportedCount) {
+  ModuleSummaryIndex Index(/*HaveGVs=*/false);
+  for (size_t Idx = 0; Idx != Count; ++Idx) {
+    StringRef Name(Names[Idx], NameLens[Idx]);
+    MemoryBufferRef Ref(StringRef(Buffers[Idx], BufferLens[Idx]), Name);
+    if (Error E = readModuleSummaryIndex(Ref, Index)) {
+      LLVMRustSetLastError(
+          ("reading the measurement summary of module " + Name + ": " +
+           toString(std::move(E)))
+              .str()
+              .c_str());
+      return nullptr;
+    }
+  }
+  SmallVector<MeasurementNamedRegion, 1> Named;
+  for (size_t Idx = 0; Idx != NamedCount; ++Idx)
+    Named.push_back({GlobalValue::getGUIDAssumingExternalLinkage(
+                         StringRef(Accumulators[Idx], AccumulatorLens[Idx])),
+                     {Regions[2 * Idx + 1], Regions[2 * Idx]}});
+  Expected<MeasurementSolution> Solution = solveMeasurement(
+      Index, Named, ArrayRef<GlobalValue::GUID>(Exported, ExportedCount));
+  if (!Solution) {
+    LLVMRustSetLastError(toString(Solution.takeError()).c_str());
+    return nullptr;
+  }
+  return new LLVMRustMeasurementSolution{std::move(*Solution)};
+}
+
+extern "C" bool
+LLVMRustMeasurementSolutionMinIteration(const LLVMRustMeasurementSolution *Solution,
+                                        size_t Named, uint64_t *Min) {
+  std::optional<uint64_t> Value = Solution->Solution.MinIteration[Named];
+  if (Value)
+    *Min = *Value;
+  return Value.has_value();
+}
+
+extern "C" void LLVMRustMeasurementSolutionVisitExternal(
+    const LLVMRustMeasurementSolution *Solution, void *Context,
+    void (*Visit)(void *, size_t, bool, uint64_t, uint64_t)) {
+  for (const MeasurementExternalCall &Call : Solution->Solution.External)
+    Visit(Context, Call.Named, Call.Kind == MeasurementExternalCall::Callee,
+          Call.Function, Call.Target);
+}
+
+extern "C" void LLVMRustMeasurementSolutionVisitReach(
+    const LLVMRustMeasurementSolution *Solution, void *Context,
+    void (*Visit)(void *, uint64_t, uint64_t)) {
+  for (const auto &[Function, Root] : Solution->Solution.Reach)
+    Visit(Context, Function, Root);
+}
+
+extern "C" void
+LLVMRustFreeMeasurementSolution(LLVMRustMeasurementSolution *Solution) {
+  delete Solution;
 }
 
 extern "C" void LLVMRustVisitInstructionCosts(
@@ -1782,14 +2090,7 @@ LLVMRustModulesMeasurementReach(const LLVMModuleRef *Modules, size_t NumModules,
   SmallVector<GlobalValue::GUID> Exported;
   for (size_t I = 0; I < NumModules; I++) {
     Module &Mod = *unwrap(Modules[I]);
-    {
-      ModuleAnalysisManager MAM;
-      PassBuilder PB;
-      PB.registerModuleAnalyses(MAM);
-      ModulePassManager MPM;
-      MPM.addPass(AssignGUIDPass());
-      MPM.run(Mod, MAM);
-    }
+    assignMeasurementGuids(Mod);
     ProfileSummaryInfo PSI(Mod);
     ModuleSummaryIndex Index = buildModuleSummaryIndex(Mod, nullptr, &PSI);
     SmallVector<char, 0> Buffer;

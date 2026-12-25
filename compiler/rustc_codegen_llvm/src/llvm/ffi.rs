@@ -566,6 +566,8 @@ unsafe extern "C" {
     pub(crate) type ThinLTOData;
     // LLVMRustMeasurementReach
     pub(crate) type MeasurementReach;
+    // LLVMRustMeasurementSolution
+    pub(crate) type MeasurementSolution;
     // LLVMRustMeasurementByteLoops
     pub(crate) type MeasurementByteLoops;
 }
@@ -2492,7 +2494,76 @@ unsafe extern "C" {
         Costs: *const u64,
         Count: size_t,
     );
-    pub(crate) fn LLVMRustPlaceMeasurements(M: &Module);
+    pub(crate) fn LLVMRustMeasurementAssignGuids(M: &Module);
+    pub(crate) fn LLVMRustPlaceMeasurements(
+        M: &Module,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(
+            *mut c_void,
+            bool,
+            *const u8,
+            size_t,
+            c_uint,
+            size_t,
+            *const *const u8,
+            *const size_t,
+            *const *const u8,
+            *const size_t,
+        ),
+    ) -> LLVMRustResult;
+    pub(crate) fn LLVMRustSetMeasurementMinIteration(
+        M: &Module,
+        Accumulators: *const &Value,
+        Regions: *const u64,
+        Count: size_t,
+    );
+    pub(crate) fn LLVMRustVisitMeasurementCostClasses(
+        Function: &Value,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, size_t, size_t, size_t),
+    ) -> LLVMRustResult;
+    pub(crate) fn LLVMRustSetClassCosts(
+        Block: &BasicBlock,
+        Classes: *const u32,
+        Accumulators: *const &Value,
+        Costs: *const u64,
+        Count: size_t,
+    );
+    pub(crate) fn LLVMRustMeasurementModuleSummary(M: &Module, Buffer: &RustString) -> LLVMRustResult;
+    pub(crate) fn LLVMRustVisitMeasurementFunctions(
+        M: &Module,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, u64, *const u8, size_t, bool, *const u8, size_t),
+    );
+    pub(crate) fn LLVMRustSolveMeasurement(
+        Names: *const *const u8,
+        NameLens: *const size_t,
+        Buffers: *const *const u8,
+        BufferLens: *const size_t,
+        Count: size_t,
+        Accumulators: *const *const u8,
+        AccumulatorLens: *const size_t,
+        Regions: *const u64,
+        NamedCount: size_t,
+        Exported: *const u64,
+        ExportedCount: size_t,
+    ) -> Option<&'static mut MeasurementSolution>;
+    pub(crate) fn LLVMRustMeasurementSolutionMinIteration(
+        Solution: &MeasurementSolution,
+        Named: size_t,
+        Min: &mut u64,
+    ) -> bool;
+    pub(crate) fn LLVMRustMeasurementSolutionVisitExternal(
+        Solution: &MeasurementSolution,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, size_t, bool, u64, u64),
+    );
+    pub(crate) fn LLVMRustMeasurementSolutionVisitReach(
+        Solution: &MeasurementSolution,
+        Context: *mut c_void,
+        Visit: unsafe extern "C" fn(*mut c_void, u64, u64),
+    );
+    pub(crate) fn LLVMRustFreeMeasurementSolution(Solution: &'static mut MeasurementSolution);
     pub(crate) fn LLVMRustThinLTOMeasurementReach(
         Data: &ThinLTOData,
         Accumulators: *const *const c_char,
