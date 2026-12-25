@@ -45,6 +45,9 @@ pub struct FunctionCosts {
     pub module_index: usize,
     pub symbol: Vec<u8>,
     pub blocks: Vec<Vec<InstructionCosts>>,
+    /// The (instance, region) origins each instruction carries, shaped like `blocks`. Empty sets
+    /// where the function was priced for placement rather than captured.
+    pub origins: Vec<Vec<BTreeSet<(u128, u128)>>>,
 }
 
 #[derive(Debug, Encodable, Decodable)]
@@ -52,7 +55,6 @@ pub struct InstructionCosts {
     pub numerators: [Option<i64>; 4],
     pub denominator: NonZeroU64,
 }
-
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, StableHash)]
 pub enum MeasurementStaticKind {

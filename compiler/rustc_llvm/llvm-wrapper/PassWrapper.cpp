@@ -517,6 +517,44 @@ extern "C" LLVMRustResult LLVMRustVisitMeasurementOrigins(
   return LLVMRustResult::Success;
 }
 
+using LLVMRustVisitInstructionOrigin = void (*)(void *, size_t, size_t,
+                                                uint64_t, uint64_t, uint64_t,
+                                                uint64_t);
+
+extern "C" LLVMRustResult LLVMRustVisitInstructionOrigins(
+    LLVMValueRef FunctionValue, void *Context,
+    LLVMRustVisitInstructionOrigin Visit) {
+  const auto &F = *cast<Function>(unwrap(FunctionValue));
+  size_t Block = 0;
+  for (const BasicBlock &BB : F) {
+    size_t Index = 0;
+    for (const Instruction &I : BB) {
+      if (const MDNode *Contributions = I.getMetadata("llvm.measurement")) {
+        for (const MDOperand &Op : Contributions->operands()) {
+          const auto *Record = dyn_cast_or_null<MDNode>(Op.get());
+          if (!Record || Record->getNumOperands() != 4) {
+            LLVMRustSetLastError("expected a four-field LLVM measurement record");
+            return LLVMRustResult::Failure;
+          }
+          const auto *Instance = mdconst::dyn_extract_or_null<ConstantInt>(Record->getOperand(0));
+          const auto *Region = mdconst::dyn_extract_or_null<ConstantInt>(Record->getOperand(1));
+          if (!Instance || !Region || Instance->getBitWidth() != 128 ||
+              Region->getBitWidth() != 128) {
+            LLVMRustSetLastError("expected 128-bit measurement instance and region IDs");
+            return LLVMRustResult::Failure;
+          }
+          const uint64_t *A = Instance->getValue().getRawData();
+          const uint64_t *B = Region->getValue().getRawData();
+          Visit(Context, Block, Index, A[0], A[1], B[0], B[1]);
+        }
+      }
+      ++Index;
+    }
+    ++Block;
+  }
+  return LLVMRustResult::Success;
+}
+
 extern "C" void LLVMRustModuleBitcode(LLVMModuleRef ModuleValue, RustStringRef Buffer) {
   RawRustStringOstream OS(Buffer);
   WriteBitcodeToFile(*unwrap(ModuleValue), OS);

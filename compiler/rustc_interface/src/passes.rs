@@ -925,6 +925,12 @@ fn measurement_value<'tcx>(
         declaration.span,
         key.provider.to_string(),
         vec![&stage.snapshot],
+        (
+            u128::from_le_bytes(mir::measurement::instance_id(tcx, key.target).to_le_bytes()),
+            u128::from_le_bytes(
+                mir::measurement::region_id(tcx, key.target, declaration.region).to_le_bytes(),
+            ),
+        ),
     );
     rustc_expand::proc_macro::run_measurement(&client, &inputs)
 }

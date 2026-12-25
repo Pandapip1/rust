@@ -2474,6 +2474,11 @@ unsafe extern "C" {
         context: *mut c_void,
         visit: unsafe extern "C" fn(*mut c_void, u64, u64, u64, u64),
     ) -> LLVMRustResult;
+    pub(crate) fn LLVMRustVisitInstructionOrigins(
+        function: &Value,
+        context: *mut c_void,
+        visit: unsafe extern "C" fn(*mut c_void, usize, usize, u64, u64, u64, u64),
+    ) -> LLVMRustResult;
     pub(crate) fn LLVMRustModuleBitcode(module: &Module, buffer: &RustString);
     pub(crate) fn LLVMRustMeasurementAccumulator<'a>(
         M: &'a Module,
