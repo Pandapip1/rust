@@ -1819,6 +1819,18 @@ LLVMRustMeasurementReaches(const LLVMRustMeasurementReach *Reach,
          Reach->Reached[Accumulator].contains(*GUID);
 }
 
+extern "C" bool LLVMRustMeasurementReachedGuid(
+    const LLVMRustMeasurementReach *Reach, size_t Accumulator, LLVMValueRef Fn,
+    uint64_t *Guid) {
+  std::optional<GlobalValue::GUID> GUID =
+      cast<Function>(unwrap(Fn))->getGUIDIfAssigned();
+  if (!GUID || !Reach->Summarized.contains(*GUID) ||
+      !Reach->Reached[Accumulator].contains(*GUID))
+    return false;
+  *Guid = *GUID;
+  return true;
+}
+
 extern "C" void LLVMRustVisitModuleMeasurementReach(
     const LLVMRustMeasurementReach *Reach, const LLVMRustThinLTOData *Data,
     const char *ModId, void *Context,

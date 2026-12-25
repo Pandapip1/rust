@@ -4,7 +4,9 @@ use std::ffi::c_void;
 use rustc_codegen_ssa::ModuleCodegen;
 use rustc_codegen_ssa::back::write::CodegenContext;
 use rustc_codegen_ssa::block_cost::BlockCostRun;
-use rustc_codegen_ssa::measurement::{InstructionCosts, MeasurementReport, ModuleIdentity};
+use rustc_codegen_ssa::measurement::{
+    InstructionCosts, MeasurementReport, ModuleIdentity, NamedFunction, ReachedFunction,
+};
 
 use crate::ModuleLlvm;
 use crate::context::to_llvm_tls_model;
@@ -62,6 +64,12 @@ impl MeasurementReach {
             )
         };
         reached
+    }
+
+    fn reached_guid(&self, provider: usize, function: &llvm::Value) -> Option<u64> {
+        let mut guid = 0;
+        unsafe { llvm::LLVMRustMeasurementReachedGuid(&*self.0, provider, function, &mut guid) }
+            .then_some(guid)
     }
 
     fn reaches(&self, provider: usize, function: &llvm::Value) -> bool {
@@ -158,10 +166,10 @@ pub(crate) fn place(
     cgcx: &CodegenContext,
     llmod: &llvm::Module,
     reach: &MeasurementReach,
-) -> Result<(), String> {
+) -> Result<Vec<NamedFunction>, String> {
     let placement = &*cgcx.measurement_placement;
     if placement.providers.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let run = BlockCostRun { cross_thread: placement.cross_thread, backtrace: placement.backtrace };
     let mode = to_llvm_tls_model(placement.tls_model);
@@ -196,6 +204,7 @@ pub(crate) fn place(
     let mut accumulators = Vec::with_capacity(providers.len());
     let mut costs = Vec::with_capacity(providers.len());
     let mut reached = Vec::with_capacity(providers.len());
+    let mut named = Vec::new();
     let mut next = unsafe { llvm::LLVMGetFirstFunction(llmod) };
     while let Some(function) = next {
         reached.clear();
@@ -205,6 +214,12 @@ pub(crate) fn place(
         if !reached.is_empty() && unsafe { llvm::LLVMCountBasicBlocks(function) } != 0 {
             let priced = super::measurement::function_costs(0, function)?;
             let symbol = String::from_utf8_lossy(&priced.symbol);
+            named.extend(reached.iter().filter_map(|&(index, _)| {
+                reach.reached_guid(index, function).map(|guid| NamedFunction {
+                    function: ReachedFunction { provider: index, guid },
+                    name: symbol.to_string(),
+                })
+            }));
             let mut block = Some(unsafe { llvm::LLVMGetFirstBasicBlock(function) });
             for (index, instructions) in priced.blocks.iter().enumerate() {
                 let current = block.ok_or_else(|| {
@@ -251,7 +266,7 @@ pub(crate) fn place(
         next = unsafe { llvm::LLVMGetNextFunction(function) };
     }
     unsafe { llvm::LLVMRustPlaceMeasurements(llmod) };
-    Ok(())
+    Ok(named)
 }
 
 /// A fat-LTO module's identity: the hash of its bitcode before adds are placed.
@@ -266,6 +281,7 @@ pub(crate) fn identity(module: &ModuleCodegen<ModuleLlvm>) -> ModuleIdentity {
     buffer.data().hash(&mut hasher);
     let value: Fingerprint = hasher.finish();
     ModuleIdentity {
+        reached: Vec::new(),
         module: module.name.clone(),
         key: format!("{:032x}", u128::from_le_bytes(value.to_le_bytes())),
     }

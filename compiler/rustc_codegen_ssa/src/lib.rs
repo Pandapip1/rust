@@ -118,6 +118,7 @@ impl<M> ModuleCodegen<M> {
             assembly,
             llvm_ir,
             links_from_incr_cache: Vec::new(),
+            measured: Vec::new(),
         }
     }
 }
@@ -133,6 +134,9 @@ pub struct CompiledModule {
     pub assembly: Option<PathBuf>, // --emit=asm
     pub llvm_ir: Option<PathBuf>,  // --emit=llvm-ir, llvm-bc is in bytecode
     pub links_from_incr_cache: Vec<PathBuf>,
+    /// The functions of this module a measurement root reaches, named by the worker that placed
+    /// their adds. Empty for a module that was not built in this session.
+    pub measured: Vec<measurement::NamedFunction>,
 }
 
 impl CompiledModule {

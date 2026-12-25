@@ -611,12 +611,24 @@ fn thin_lto(
         let identities = if cgcx.measurement_placement.providers.is_empty() {
             Vec::new()
         } else {
-            curr_key_map
-                .keys
+            shared
+                .module_names
                 .iter()
-                .map(|(module, key)| rustc_codegen_ssa::measurement::ModuleIdentity {
-                    module: module.clone(),
-                    key: key.clone(),
+                .map(|name| {
+                    let module = module_name_to_str(name).to_owned();
+                    rustc_codegen_ssa::measurement::ModuleIdentity {
+                        key: curr_key_map.keys[&module].clone(),
+                        reached: shared
+                            .data
+                            .1
+                            .module_reach(shared.data.0, name.as_ptr())
+                            .into_iter()
+                            .map(|(provider, guid)| {
+                                rustc_codegen_ssa::measurement::ReachedFunction { provider, guid }
+                            })
+                            .collect(),
+                        module,
+                    }
                 })
                 .collect()
         };

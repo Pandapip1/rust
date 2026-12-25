@@ -1025,6 +1025,7 @@ pub(crate) fn codegen(
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
     let dcx = dcx.handle();
 
+    let mut measured = Vec::new();
     {
         let llmod = module.module_llvm.llmod();
         let llcx = &*module.module_llvm.llcx;
@@ -1038,7 +1039,8 @@ pub(crate) fn codegen(
         );
 
         if let CodegenStage::PostLto(reach) = stage {
-            super::placement::place(cgcx, llmod, reach).unwrap_or_else(|error| dcx.fatal(error));
+            measured = super::placement::place(cgcx, llmod, reach)
+                .unwrap_or_else(|error| dcx.fatal(error));
         }
 
         if cgcx.msvc_imps_needed {
@@ -1220,14 +1222,16 @@ pub(crate) fn codegen(
         && cgcx.target_can_use_split_dwarf
         && cgcx.split_debuginfo != SplitDebuginfo::Off
         && cgcx.split_dwarf_kind == SplitDwarfKind::Split;
-    module.into_compiled_module(
+    let mut compiled = module.into_compiled_module(
         config.emit_obj != EmitObj::None,
         dwarf_object_emitted,
         config.emit_bc,
         config.emit_asm,
         config.emit_ir,
         &cgcx.output_filenames,
-    )
+    );
+    compiled.measured = measured;
+    compiled
 }
 
 fn create_section_with_flags_asm(section_name: &str, section_flags: &str, data: &[u8]) -> Vec<u8> {

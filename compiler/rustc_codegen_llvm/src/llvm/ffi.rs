@@ -769,7 +769,10 @@ pub(crate) struct InstructionCost {
 #[derive(Copy, Clone, Debug)]
 #[repr(u32)]
 pub(crate) enum LiveCostKind {
-    Latency, CodeSize, SizeAndLatency, ReciprocalThroughput,
+    Latency,
+    CodeSize,
+    SizeAndLatency,
+    ReciprocalThroughput,
 }
 
 pub(crate) type RecordInstructionCosts =
@@ -2461,7 +2464,10 @@ unsafe extern "C" {
     pub(crate) fn LLVMGetFirstInstruction(block: &BasicBlock) -> Option<&Value>;
     pub(crate) fn LLVMGetNextInstruction(instruction: &Value) -> Option<&Value>;
     pub(crate) fn LLVMRustLiveInstructionCost(
-        instruction: &Value, kind: LiveCostKind, out: &mut InstructionCost, scale: &mut i64,
+        instruction: &Value,
+        kind: LiveCostKind,
+        out: &mut InstructionCost,
+        scale: &mut i64,
     );
     pub(crate) fn LLVMRustVisitMeasurementOrigins(
         module: &Module,
@@ -2506,6 +2512,12 @@ unsafe extern "C" {
         Reach: &MeasurementReach,
         Accumulator: size_t,
         Function: &Value,
+    ) -> bool;
+    pub(crate) fn LLVMRustMeasurementReachedGuid(
+        Reach: &MeasurementReach,
+        Accumulator: size_t,
+        Function: &Value,
+        Guid: &mut u64,
     ) -> bool;
     pub(crate) fn LLVMRustVisitModuleMeasurementReach(
         Reach: &MeasurementReach,

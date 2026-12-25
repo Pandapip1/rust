@@ -128,6 +128,33 @@ fn placed_provider(
 pub struct ModuleIdentity {
     pub module: String,
     pub key: String,
+    /// The functions the summary index says roots reach in this module, by provider index.
+    pub reached: Vec<ReachedFunction>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Encodable, Decodable)]
+pub struct ReachedFunction {
+    pub provider: usize,
+    pub guid: u64,
+}
+
+/// A reached function a worker saw while placing adds: the only source of names.
+#[derive(Clone, Debug, Encodable, Decodable)]
+pub struct NamedFunction {
+    pub function: ReachedFunction,
+    pub name: String,
+}
+
+#[derive(Clone, Encodable, Decodable)]
+pub struct PartitionFunction {
+    pub guid: u64,
+    pub name: Option<String>,
+}
+
+#[derive(Clone, Encodable, Decodable)]
+pub struct PartitionModule {
+    pub module: String,
+    pub functions: Vec<PartitionFunction>,
 }
 
 #[derive(Clone, Encodable, Decodable)]
@@ -136,6 +163,7 @@ pub struct ReportedProvider {
     pub ir_hash: u128,
     pub ir_hash_symbol: String,
     pub triple_symbol: String,
+    pub partition: Vec<PartitionModule>,
 }
 
 /// The final artifact's measurement report: defined as data symbols after its LTO and written
@@ -148,16 +176,25 @@ pub struct MeasurementReport {
 }
 
 impl MeasurementReport {
-    pub fn new(placement: &MeasurementPlacement, mut identities: Vec<ModuleIdentity>) -> Self {
+    pub fn new(
+        placement: &MeasurementPlacement,
+        mut identities: Vec<ModuleIdentity>,
+        named: &[(&str, &[NamedFunction])],
+    ) -> Self {
         identities.sort_by(|a, b| a.module.cmp(&b.module));
         let mut providers: Vec<_> = placement
             .providers
             .iter()
-            .map(|provider| ReportedProvider {
-                provider: provider.provider.clone(),
-                ir_hash: ir_hash(&provider.provider, &identities),
-                ir_hash_symbol: provider.ir_hash.clone(),
-                triple_symbol: provider.triple.clone(),
+            .enumerate()
+            .map(|(index, provider)| {
+                let partition = partition(index, &identities, named);
+                ReportedProvider {
+                    provider: provider.provider.clone(),
+                    ir_hash: ir_hash(&provider.provider, &identities, &partition),
+                    ir_hash_symbol: provider.ir_hash.clone(),
+                    triple_symbol: provider.triple.clone(),
+                    partition,
+                }
             })
             .collect();
         providers.sort_by(|a, b| a.provider.cmp(&b.provider));
@@ -169,10 +206,31 @@ impl MeasurementReport {
             .providers
             .iter()
             .map(|provider| {
+                let partition: Vec<_> = provider
+                    .partition
+                    .iter()
+                    .map(|module| {
+                        let functions: Vec<_> = module
+                            .functions
+                            .iter()
+                            .map(|function| {
+                                let mut entry = serde_json::json!({
+                                    "guid": format!("{:016x}", function.guid),
+                                });
+                                if let Some(name) = &function.name {
+                                    entry["name"] = serde_json::Value::from(name.as_str());
+                                }
+                                entry
+                            })
+                            .collect();
+                        serde_json::json!({ "module": module.module, "functions": functions })
+                    })
+                    .collect();
                 serde_json::json!({
                     "provider": provider.provider,
                     "triple": self.triple,
                     "ir_hash": format!("{:032x}", provider.ir_hash),
+                    "partition": partition,
                 })
             })
             .collect();
@@ -180,7 +238,41 @@ impl MeasurementReport {
     }
 }
 
-fn ir_hash(provider: &str, identities: &[ModuleIdentity]) -> u128 {
+/// The modules with the functions a provider's roots reach in each: GUIDs from the summary index
+/// and from the workers that placed adds, names only from those workers.
+fn partition(
+    provider: usize,
+    identities: &[ModuleIdentity],
+    named: &[(&str, &[NamedFunction])],
+) -> Vec<PartitionModule> {
+    use std::collections::BTreeMap;
+    let mut modules: BTreeMap<&str, BTreeMap<u64, Option<String>>> = BTreeMap::new();
+    for identity in identities {
+        let functions = modules.entry(&identity.module).or_default();
+        for reached in identity.reached.iter().filter(|reached| reached.provider == provider) {
+            functions.entry(reached.guid).or_insert(None);
+        }
+    }
+    for &(module, functions) in named {
+        let entry = modules.entry(module).or_default();
+        for function in functions.iter().filter(|function| function.function.provider == provider) {
+            entry.insert(function.function.guid, Some(function.name.clone()));
+        }
+    }
+    modules
+        .into_iter()
+        .filter(|(_, functions)| !functions.is_empty())
+        .map(|(module, functions)| PartitionModule {
+            module: module.to_owned(),
+            functions: functions
+                .into_iter()
+                .map(|(guid, name)| PartitionFunction { guid, name })
+                .collect(),
+        })
+        .collect()
+}
+
+fn ir_hash(provider: &str, identities: &[ModuleIdentity], partition: &[PartitionModule]) -> u128 {
     use rustc_data_structures::fingerprint::Fingerprint;
     use rustc_data_structures::stable_hash::StableHasher;
     let mut hasher = StableHasher::new();
@@ -188,6 +280,12 @@ fn ir_hash(provider: &str, identities: &[ModuleIdentity]) -> u128 {
     for identity in identities {
         identity.module.hash(&mut hasher);
         identity.key.hash(&mut hasher);
+    }
+    for module in partition {
+        module.module.hash(&mut hasher);
+        for function in &module.functions {
+            function.guid.hash(&mut hasher);
+        }
     }
     let value: Fingerprint = hasher.finish();
     u128::from_le_bytes(value.to_le_bytes())

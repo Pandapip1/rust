@@ -995,6 +995,7 @@ fn execute_copy_from_cache_work_item(
         bytecode,
         assembly,
         llvm_ir,
+        measured: Vec::new(),
     }
 }
 
@@ -1189,9 +1190,12 @@ fn codegen_measurement_report<B: WriteBackendMethods>(
     shared_emitter: &SharedEmitter,
     module: Option<ModuleCodegen<B::Module>>,
     identities: Vec<ModuleIdentity>,
+    modules: &[CompiledModule],
 ) -> (Option<CompiledModule>, Option<MeasurementReport>) {
     let Some(module) = module else { return (None, None) };
-    let report = MeasurementReport::new(&cgcx.measurement_placement, identities);
+    let named: Vec<_> =
+        modules.iter().map(|module| (module.name.as_str(), module.measured.as_slice())).collect();
+    let report = MeasurementReport::new(&cgcx.measurement_placement, identities, &named);
     B::define_measurement_report(&module.module_llvm, &report);
     let compiled = B::codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config);
     (Some(compiled), Some(report))
@@ -2255,6 +2259,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                     &shared_emitter,
                     report_module,
                     identities,
+                    &modules,
                 );
                 modules.extend(report_object);
                 CompiledModules { modules, allocator_module: None, measurement_report }
@@ -2281,6 +2286,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                     &shared_emitter,
                     report_module,
                     identities,
+                    &modules,
                 );
                 modules.extend(report_object);
                 CompiledModules { modules, allocator_module: None, measurement_report }
