@@ -11,6 +11,7 @@ use crate::back::lto::ThinModule;
 use crate::back::write::{
     CodegenContext, FatLtoInput, ModuleConfig, SharedEmitter, TargetMachineFactoryFn, ThinLtoInput,
 };
+use crate::measurement::{MeasurementReport, ModuleIdentity};
 use crate::{CompiledModule, ModuleCodegen};
 
 pub trait WriteBackendMethods: Clone + 'static {
@@ -44,7 +45,7 @@ pub trait WriteBackendMethods: Clone + 'static {
         exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<FatLtoInput<Self>>,
-    ) -> Vec<CompiledModule>;
+    ) -> (Vec<CompiledModule>, Vec<ModuleIdentity>);
     /// Performs thin LTO by performing necessary global analysis and returning two
     /// lists, one of the modules that need optimization and another for modules that
     /// can simply be copied over from the incr. comp. cache.
@@ -55,7 +56,7 @@ pub trait WriteBackendMethods: Clone + 'static {
         exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<ThinLtoInput<Self>>,
-    ) -> (Vec<ThinModule<Self>>, Vec<WorkProduct>);
+    ) -> (Vec<ThinModule<Self>>, Vec<WorkProduct>, Vec<ModuleIdentity>);
     fn optimize(
         cgcx: &CodegenContext,
         prof: &SelfProfilerRef,
@@ -77,6 +78,8 @@ pub trait WriteBackendMethods: Clone + 'static {
         module: ModuleCodegen<Self::Module>,
         config: &ModuleConfig,
     ) -> CompiledModule;
+    /// Defines the data symbols of the final artifact's measurement report in its report module.
+    fn define_measurement_report(module: &Self::Module, report: &MeasurementReport);
     fn serialize_module(module: Self::Module, is_thin: bool) -> Self::ModuleBuffer;
 }
 

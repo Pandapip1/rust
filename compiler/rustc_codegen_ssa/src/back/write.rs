@@ -371,10 +371,10 @@ fn generate_thin_lto_work<B: WriteBackendMethods>(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     needs_thin_lto: Vec<ThinLtoInput<B>>,
-) -> Vec<(ThinLtoWorkItem<B>, u64)> {
+) -> (Vec<(ThinLtoWorkItem<B>, u64)>, Vec<ModuleIdentity>) {
     let _prof_timer = prof.generic_activity("codegen_thin_generate_lto_work");
 
-    let (lto_modules, copy_jobs) = B::run_thin_lto(
+    let (lto_modules, copy_jobs, identities) = B::run_thin_lto(
         cgcx,
         prof,
         dcx,
@@ -382,7 +382,7 @@ fn generate_thin_lto_work<B: WriteBackendMethods>(
         each_linked_rlib_for_lto,
         needs_thin_lto,
     );
-    lto_modules
+    let work = lto_modules
         .into_iter()
         .map(|module| {
             let cost = module.cost();
@@ -397,7 +397,8 @@ fn generate_thin_lto_work<B: WriteBackendMethods>(
                 0, // copying is very cheap
             )
         }))
-        .collect()
+        .collect();
+    (work, identities)
 }
 
 enum MaybeLtoModules<B: WriteBackendMethods> {
@@ -438,6 +439,8 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
     allocator_module: Option<ModuleCodegen<B::Module>>,
     measurement_data: Option<CompiledModule>,
     measurement_stages: MeasurementStages<B>,
+    measurement_placement: crate::measurement::MeasurementPlacement,
+    measurement_report: Option<ModuleCodegen<B::Module>>,
 ) -> OngoingCodegen<B> {
     let (coordinator_send, coordinator_receive) = channel();
 
@@ -461,6 +464,7 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
         coordinator_send.clone(),
         measurement_stages.fat_lto,
         measurement_stages.thin_lto,
+        measurement_placement,
     );
 
     OngoingCodegen {
@@ -469,6 +473,7 @@ pub(crate) fn start_async_codegen<B: WriteBackendMethods>(
             .into_iter()
             .chain(measurement_stages.objects)
             .collect(),
+        measurement_report,
 
         codegen_worker_receive,
         shared_emitter_main,
@@ -1001,7 +1006,7 @@ fn do_fat_lto<B: WriteBackendMethods>(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     needs_fat_lto: Vec<FatLtoInput<B>>,
-) -> Vec<CompiledModule> {
+) -> (Vec<CompiledModule>, Vec<ModuleIdentity>) {
     let _timer = sess.prof.verbose_generic_activity("LLVM_fatlto");
 
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
@@ -1028,7 +1033,7 @@ fn do_thin_lto<B: WriteBackendMethods>(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     needs_thin_lto: Vec<ThinLtoInput<B>>,
-) -> Vec<CompiledModule> {
+) -> (Vec<CompiledModule>, Vec<ModuleIdentity>) {
     let _timer = prof.verbose_generic_activity("LLVM_thinlto");
 
     let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
@@ -1062,17 +1067,15 @@ fn do_thin_lto<B: WriteBackendMethods>(
     // bunch of work items onto our queue to do LTO. This all
     // happens on the coordinator thread but it's very quick so
     // we don't worry about tokens.
-    for (i, (work, cost)) in generate_thin_lto_work::<B>(
+    let (thin_work, identities) = generate_thin_lto_work::<B>(
         cgcx,
         prof,
         dcx,
         &exported_symbols_for_lto,
         &each_linked_rlib_for_lto,
         needs_thin_lto,
-    )
-    .into_iter()
-    .enumerate()
-    {
+    );
+    for (i, (work, cost)) in thin_work.into_iter().enumerate() {
         let insertion_index =
             work_items.binary_search_by_key(&cost, |&(_, cost)| cost).unwrap_or_else(|e| e);
         work_items.insert(insertion_index, (work, cost));
@@ -1175,7 +1178,23 @@ fn do_thin_lto<B: WriteBackendMethods>(
         codegen_aborted.raise();
     }
 
-    compiled_modules
+    (compiled_modules, identities)
+}
+
+/// Defines and compiles the final artifact's measurement report module once every post-LTO
+/// module has been identified.
+fn codegen_measurement_report<B: WriteBackendMethods>(
+    cgcx: &CodegenContext,
+    prof: &SelfProfilerRef,
+    shared_emitter: &SharedEmitter,
+    module: Option<ModuleCodegen<B::Module>>,
+    identities: Vec<ModuleIdentity>,
+) -> (Option<CompiledModule>, Option<MeasurementReport>) {
+    let Some(module) = module else { return (None, None) };
+    let report = MeasurementReport::new(&cgcx.measurement_placement, identities);
+    B::define_measurement_report(&module.module_llvm, &report);
+    let compiled = B::codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config);
+    (Some(compiled), Some(report))
 }
 
 /// Messages sent to the coordinator.
@@ -1324,6 +1343,7 @@ fn start_executing_work<B: WriteBackendMethods>(
     coordinator_send: Sender<Message<B>>,
     stage_fat_lto: Vec<FatLtoInput<B>>,
     stage_thin_lto: Vec<ThinLtoInput<B>>,
+    measurement_placement: crate::measurement::MeasurementPlacement,
 ) -> thread::JoinHandle<Result<MaybeLtoModules<B>, ()>> {
     let sess = tcx.sess;
     let prof = sess.prof.clone();
@@ -1353,8 +1373,6 @@ fn start_executing_work<B: WriteBackendMethods>(
             .expect("failed to spawn helper thread")
     });
 
-    let measurement_placement = crate::measurement::MeasurementPlacement::collect(tcx)
-        .unwrap_or_else(|error| error.raise_fatal());
     let cgcx = codegen_context(tcx, regular_config, measurement_placement, parallel);
     let tm_factory =
         backend.target_machine_factory(tcx.sess, cgcx.opt_level, &cgcx.backend_features);
@@ -1813,15 +1831,18 @@ fn start_executing_work<B: WriteBackendMethods>(
             }
 
             if cgcx.lto == Lto::ThinLocal {
-                compiled_modules.extend(do_thin_lto::<B>(
-                    &cgcx,
-                    &prof,
-                    shared_emitter.clone(),
-                    tm_factory,
-                    &exported_symbols_for_lto,
-                    &[],
-                    needs_thin_lto,
-                ));
+                compiled_modules.extend(
+                    do_thin_lto::<B>(
+                        &cgcx,
+                        &prof,
+                        shared_emitter.clone(),
+                        tm_factory,
+                        &exported_symbols_for_lto,
+                        &[],
+                        needs_thin_lto,
+                    )
+                    .0,
+                );
             } else {
                 if let Some(allocator_module) = allocator_module.take() {
                     let thin_buffer = B::serialize_module(allocator_module.module_llvm, true);
@@ -1836,6 +1857,7 @@ fn start_executing_work<B: WriteBackendMethods>(
         }
 
         Ok(MaybeLtoModules::NoLto(CompiledModules {
+            measurement_report: None,
             modules: compiled_modules,
             allocator_module: allocator_module.map(|allocator_module| {
                 B::codegen(&cgcx, &prof, &shared_emitter, allocator_module, &allocator_config)
@@ -2169,6 +2191,8 @@ pub struct OngoingCodegen<B: WriteBackendMethods> {
     /// The object defining this crate's measured values, linked beside the LTO output, and the
     /// rlib member objects carrying its G2 stages.
     measurement_objects: Vec<CompiledModule>,
+    /// The module the artifact's measurement report is defined in once its LTO is done.
+    measurement_report: Option<ModuleCodegen<B::Module>>,
     output_filenames: Arc<OutputFilenames>,
     // Field order below is intended to terminate the coordinator thread before two fields below
     // drop and prematurely close channels used by coordinator thread. See `Coordinator`'s
@@ -2201,6 +2225,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
         sess.dcx().abort_if_errors();
 
         let (shared_emitter, shared_emitter_main) = SharedEmitter::new();
+        let report_module = self.measurement_report;
 
         // Catch fatal errors to ensure shared_emitter_main.check() can emit the actual diagnostics
         let compiled_modules = catch_fatal_errors(|| match maybe_lto_modules {
@@ -2215,18 +2240,24 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                     &cgcx.backend_features,
                 );
 
-                CompiledModules {
-                    modules: do_fat_lto(
-                        sess,
-                        &cgcx,
-                        shared_emitter,
-                        tm_factory,
-                        &crate_info.exported_symbols_for_lto,
-                        &crate_info.each_linked_rlib_file_for_lto,
-                        needs_fat_lto,
-                    ),
-                    allocator_module: None,
-                }
+                let (mut modules, identities) = do_fat_lto(
+                    sess,
+                    &cgcx,
+                    shared_emitter.clone(),
+                    tm_factory,
+                    &crate_info.exported_symbols_for_lto,
+                    &crate_info.each_linked_rlib_file_for_lto,
+                    needs_fat_lto,
+                );
+                let (report_object, measurement_report) = codegen_measurement_report::<B>(
+                    &cgcx,
+                    &sess.prof,
+                    &shared_emitter,
+                    report_module,
+                    identities,
+                );
+                modules.extend(report_object);
+                CompiledModules { modules, allocator_module: None, measurement_report }
             }
             MaybeLtoModules::ThinLto { cgcx, needs_thin_lto } => {
                 let tm_factory = self.backend.target_machine_factory(
@@ -2235,18 +2266,24 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
                     &cgcx.backend_features,
                 );
 
-                CompiledModules {
-                    modules: do_thin_lto::<B>(
-                        &cgcx,
-                        &sess.prof,
-                        shared_emitter,
-                        tm_factory,
-                        &crate_info.exported_symbols_for_lto,
-                        &crate_info.each_linked_rlib_file_for_lto,
-                        needs_thin_lto,
-                    ),
-                    allocator_module: None,
-                }
+                let (mut modules, identities) = do_thin_lto::<B>(
+                    &cgcx,
+                    &sess.prof,
+                    shared_emitter.clone(),
+                    tm_factory,
+                    &crate_info.exported_symbols_for_lto,
+                    &crate_info.each_linked_rlib_file_for_lto,
+                    needs_thin_lto,
+                );
+                let (report_object, measurement_report) = codegen_measurement_report::<B>(
+                    &cgcx,
+                    &sess.prof,
+                    &shared_emitter,
+                    report_module,
+                    identities,
+                );
+                modules.extend(report_object);
+                CompiledModules { modules, allocator_module: None, measurement_report }
             }
         });
 

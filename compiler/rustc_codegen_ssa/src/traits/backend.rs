@@ -185,6 +185,13 @@ pub trait ExtraBackendMethods: Send + Sync + DynSend + DynSync {
         methods: &[AllocatorMethod],
     ) -> Self::Module;
 
+    /// The empty module the final artifact's measurement report is defined in after its LTO.
+    fn codegen_measurement_report<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        module_name: &str,
+    ) -> Self::Module;
+
     /// This generates the codegen unit and returns it along with
     /// a `u64` giving an estimate of the unit's processing cost.
     fn compile_codegen_unit(

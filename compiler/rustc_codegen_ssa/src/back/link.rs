@@ -401,6 +401,19 @@ pub fn link_binary(
                     );
                 }
             }
+            if let Some(report) = &compiled_modules.measurement_report
+                && !matches!(crate_type, CrateType::Rlib | CrateType::ProcMacro)
+                && !output.is_stdout()
+            {
+                let mut work_json = out_filename.clone().into_os_string();
+                work_json.push(".work.json");
+                if let Err(error) = std::fs::write(&work_json, report.json()) {
+                    sess.dcx().fatal(format!(
+                        "failed to write the measurement report {}: {error}",
+                        Path::new(&work_json).display(),
+                    ));
+                }
+            }
             if sess.opts.json_artifact_notifications {
                 sess.dcx().emit_artifact_notification_with_exports(
                     &out_filename,

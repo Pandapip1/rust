@@ -1376,7 +1376,11 @@ pub(crate) fn start_codegen<'tcx>(
             }
 
             // Linker::link will skip join_codegen in case of a `CompiledModules` Any value.
-            Box::new(CompiledModules { modules: vec![], allocator_module: None })
+            Box::new(CompiledModules {
+                modules: vec![],
+                allocator_module: None,
+                measurement_report: None,
+            })
         } else {
             codegen_backend.codegen_crate(tcx)
         }

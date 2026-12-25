@@ -189,7 +189,11 @@ pub(crate) fn run_thin(
     exported_symbols_for_lto: &[String],
     each_linked_rlib_for_lto: &[PathBuf],
     modules: Vec<ThinLtoInput<LlvmCodegenBackend>>,
-) -> (Vec<ThinModule<LlvmCodegenBackend>>, Vec<WorkProduct>) {
+) -> (
+    Vec<ThinModule<LlvmCodegenBackend>>,
+    Vec<WorkProduct>,
+    Vec<rustc_codegen_ssa::measurement::ModuleIdentity>,
+) {
     let (symbols_below_threshold, upstream_modules) =
         prepare_lto(cgcx, exported_symbols_for_lto, each_linked_rlib_for_lto, dcx);
     let symbols_below_threshold =
@@ -438,7 +442,11 @@ fn thin_lto(
     modules: Vec<ThinLtoInput<LlvmCodegenBackend>>,
     serialized_modules: Vec<(SerializedModule<ModuleBuffer>, CString)>,
     symbols_below_threshold: &[*const libc::c_char],
-) -> (Vec<ThinModule<LlvmCodegenBackend>>, Vec<WorkProduct>) {
+) -> (
+    Vec<ThinModule<LlvmCodegenBackend>>,
+    Vec<WorkProduct>,
+    Vec<rustc_codegen_ssa::measurement::ModuleIdentity>,
+) {
     let _timer = prof.generic_activity("LLVM_thin_lto_global_analysis");
     unsafe {
         info!("going for that thin, thin LTO");
@@ -525,29 +533,37 @@ fn thin_lto(
 
         info!("thin LTO data created");
 
-        let (key_map_path, prev_key_map, curr_key_map) = if let Some(ref incr_comp_session_dir) =
-            cgcx.incr_comp_session_dir
-        {
-            let path = incr_comp_session_dir.join(THIN_LTO_KEYS_INCR_COMP_FILE_NAME);
-            // If the previous file was deleted, or we get an IO error
-            // reading the file, then we'll just use `None` as the
-            // prev_key_map, which will force the code to be recompiled.
-            let prev =
-                if path.exists() { ThinLTOKeysMap::load_from_file(&path).ok() } else { None };
-            let curr = ThinLTOKeysMap::from_thin_lto_modules(
-                &data,
-                &thin_modules,
-                &module_names,
-                &cgcx.measurement_placement,
-            );
-            (Some(path), prev, curr)
-        } else {
-            // If we don't compile incrementally, we don't need to load the
-            // import data from LLVM.
-            assert!(green_modules.is_empty());
-            let curr = ThinLTOKeysMap::default();
-            (None, None, curr)
-        };
+        let (key_map_path, prev_key_map, curr_key_map) =
+            if let Some(ref incr_comp_session_dir) = cgcx.incr_comp_session_dir {
+                let path = incr_comp_session_dir.join(THIN_LTO_KEYS_INCR_COMP_FILE_NAME);
+                // If the previous file was deleted, or we get an IO error
+                // reading the file, then we'll just use `None` as the
+                // prev_key_map, which will force the code to be recompiled.
+                let prev =
+                    if path.exists() { ThinLTOKeysMap::load_from_file(&path).ok() } else { None };
+                let curr = ThinLTOKeysMap::from_thin_lto_modules(
+                    &data,
+                    &thin_modules,
+                    &module_names,
+                    &cgcx.measurement_placement,
+                );
+                (Some(path), prev, curr)
+            } else {
+                // If we don't compile incrementally, we don't need to load the
+                // import data from LLVM.
+                assert!(green_modules.is_empty());
+                let curr = if cgcx.measurement_placement.providers.is_empty() {
+                    ThinLTOKeysMap::default()
+                } else {
+                    ThinLTOKeysMap::from_thin_lto_modules(
+                        &data,
+                        &thin_modules,
+                        &module_names,
+                        &cgcx.measurement_placement,
+                    )
+                };
+                (None, None, curr)
+            };
         info!("thin LTO cache key map loaded");
         info!("prev_key_map: {:#?}", prev_key_map);
         info!("curr_key_map: {:#?}", curr_key_map);
@@ -592,7 +608,19 @@ fn thin_lto(
             write::llvm_err(dcx, LlvmError::WriteThinLtoKey { err });
         }
 
-        (opt_jobs, copy_jobs)
+        let identities = if cgcx.measurement_placement.providers.is_empty() {
+            Vec::new()
+        } else {
+            curr_key_map
+                .keys
+                .iter()
+                .map(|(module, key)| rustc_codegen_ssa::measurement::ModuleIdentity {
+                    module: module.clone(),
+                    key: key.clone(),
+                })
+                .collect()
+        };
+        (opt_jobs, copy_jobs, identities)
     }
 }
 

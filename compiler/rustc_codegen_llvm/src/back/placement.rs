@@ -1,12 +1,14 @@
 use std::collections::BTreeSet;
 use std::ffi::c_void;
 
+use rustc_codegen_ssa::ModuleCodegen;
 use rustc_codegen_ssa::back::write::CodegenContext;
 use rustc_codegen_ssa::block_cost::BlockCostRun;
-use rustc_codegen_ssa::measurement::InstructionCosts;
+use rustc_codegen_ssa::measurement::{InstructionCosts, MeasurementReport, ModuleIdentity};
 
+use crate::ModuleLlvm;
 use crate::context::to_llvm_tls_model;
-use crate::llvm;
+use crate::llvm::{self, ToLlvmBool};
 
 pub(crate) struct MeasurementReach(&'static mut llvm::MeasurementReach);
 
@@ -250,4 +252,75 @@ pub(crate) fn place(
     }
     unsafe { llvm::LLVMRustPlaceMeasurements(llmod) };
     Ok(())
+}
+
+/// A fat-LTO module's identity: the hash of its bitcode before adds are placed.
+pub(crate) fn identity(module: &ModuleCodegen<ModuleLlvm>) -> ModuleIdentity {
+    use rustc_codegen_ssa::traits::ModuleBufferMethods;
+    use rustc_data_structures::fingerprint::Fingerprint;
+    use rustc_data_structures::stable_hash::StableHasher;
+    use std::hash::Hash;
+
+    let buffer = crate::back::lto::ModuleBuffer::new(module.module_llvm.llmod(), false);
+    let mut hasher = StableHasher::new();
+    buffer.data().hash(&mut hasher);
+    let value: Fingerprint = hasher.finish();
+    ModuleIdentity {
+        module: module.name.clone(),
+        key: format!("{:032x}", u128::from_le_bytes(value.to_le_bytes())),
+    }
+}
+
+/// Defines each provider's `ir_hash` (`u128`) and `triple` (`&'static str`) data symbols.
+pub(crate) fn define_report(
+    llcx: &llvm::Context,
+    llmod: &llvm::Module,
+    report: &MeasurementReport,
+) {
+    let length = llvm::LLVMIntTypeInContext(llcx, report.pointer_bits);
+    let hash_type = llvm::LLVMIntTypeInContext(llcx, u128::BITS);
+    let triple = unsafe {
+        llvm::LLVMConstStringInContext2(
+            llcx,
+            report.triple.as_ptr().cast(),
+            report.triple.len(),
+            true.to_llvm_bool(),
+        )
+    };
+    let bytes = define_global(
+        llmod,
+        "__rust_measurement_triple_bytes",
+        unsafe { llvm::LLVMTypeOf(triple) },
+        triple,
+    );
+    unsafe { llvm::LLVMSetLinkage(bytes, llvm::Linkage::PrivateLinkage) };
+    let fields = [bytes, unsafe {
+        llvm::LLVMConstInt(length, report.triple.len() as u64, false.to_llvm_bool())
+    }];
+    let str_ref =
+        unsafe { llvm::LLVMConstStructInContext(llcx, fields.as_ptr(), 2, false.to_llvm_bool()) };
+    for provider in &report.providers {
+        let words = [provider.ir_hash as u64, (provider.ir_hash >> 64) as u64];
+        let hash = unsafe { llvm::LLVMConstIntOfArbitraryPrecision(hash_type, 2, words.as_ptr()) };
+        define_global(llmod, &provider.ir_hash_symbol, hash_type, hash);
+        define_global(
+            llmod,
+            &provider.triple_symbol,
+            unsafe { llvm::LLVMTypeOf(str_ref) },
+            str_ref,
+        );
+    }
+}
+
+fn define_global<'ll>(
+    llmod: &'ll llvm::Module,
+    name: &str,
+    ty: &'ll llvm::Type,
+    initializer: &'ll llvm::Value,
+) -> &'ll llvm::Value {
+    let name = std::ffi::CString::new(name).expect("symbol names have no NUL");
+    let global = unsafe { llvm::LLVMAddGlobal(llmod, ty, name.as_ptr()) };
+    unsafe { llvm::LLVMSetInitializer(global, initializer) };
+    llvm::LLVMSetGlobalConstant(global, true.to_llvm_bool());
+    global
 }

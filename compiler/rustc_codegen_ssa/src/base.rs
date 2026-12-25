@@ -779,12 +779,24 @@ pub fn codegen_crate<
     let measurement_stages =
         tcx.sess.time("write_measurement_stages", || measurement_stages(&backend, tcx));
 
+    let measurement_placement = crate::measurement::MeasurementPlacement::collect(tcx)
+        .unwrap_or_else(|error| error.raise_fatal());
+    let measurement_report = (!measurement_placement.providers.is_empty()).then(|| {
+        let name = cgu_name_builder
+            .build_cgu_name(LOCAL_CRATE, &["crate"], Some("measurement-report"))
+            .to_string();
+        let module = backend.codegen_measurement_report(tcx, &name);
+        ModuleCodegen::new_regular(name, module)
+    });
+
     let ongoing_codegen = start_async_codegen(
         backend.clone(),
         tcx,
         allocator_module,
         measurement_data,
         measurement_stages,
+        measurement_placement,
+        measurement_report,
     );
 
     // For better throughput during parallel processing by LLVM, we used to sort

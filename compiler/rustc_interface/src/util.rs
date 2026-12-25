@@ -439,7 +439,11 @@ impl CodegenBackend for DummyCodegenBackend {
     }
 
     fn codegen_crate<'tcx>(&self, _tcx: TyCtxt<'tcx>) -> Box<dyn Any> {
-        Box::new(CompiledModules { modules: vec![], allocator_module: None })
+        Box::new(CompiledModules {
+            modules: vec![],
+            allocator_module: None,
+            measurement_report: None,
+        })
     }
 
     fn join_codegen(

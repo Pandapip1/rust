@@ -1,8 +1,8 @@
-use std::collections::BTreeSet;
-use std::hash::Hash;
 use rustc_errors::ErrorGuaranteed;
 use rustc_macros::{Decodable, Encodable};
 use rustc_middle::ty::TyCtxt;
+use std::collections::BTreeSet;
+use std::hash::Hash;
 
 pub use rustc_middle::middle::measurement::{FunctionCosts, InstructionCosts, Snapshot};
 
@@ -10,6 +10,8 @@ pub use rustc_middle::middle::measurement::{FunctionCosts, InstructionCosts, Sna
 pub struct PlacedProvider {
     pub provider: String,
     pub accumulator: String,
+    pub ir_hash: String,
+    pub triple: String,
     pub host: rustc_metadata::MeasurementHost,
 }
 
@@ -19,6 +21,8 @@ pub struct MeasurementPlacement {
     pub cross_thread: bool,
     pub backtrace: bool,
     pub tls_model: rustc_target::spec::TlsModel,
+    pub triple: String,
+    pub pointer_bits: u32,
 }
 
 impl MeasurementPlacement {
@@ -77,6 +81,8 @@ impl MeasurementPlacement {
                 == ProcMacroExecutionStrategy::CrossThread,
             backtrace: sess.opts.unstable_opts.proc_macro_backtrace,
             tls_model: sess.tls_model(),
+            triple: sess.opts.target_triple.tuple().to_owned(),
+            pointer_bits: u32::from(sess.target.pointer_width),
         }
     }
 }
@@ -96,8 +102,93 @@ fn placed_provider(
     host.client().map_err(|error| format!("loading measurement provider `{name}`: {error}"))?;
     Ok(PlacedProvider {
         provider: name,
-        accumulator: rustc_middle::mir::measurement_static_symbol(tcx, provider, MeasurementStaticKind::Accumulator),
+        accumulator: rustc_middle::mir::measurement_static_symbol(
+            tcx,
+            provider,
+            MeasurementStaticKind::Accumulator,
+        ),
+        ir_hash: rustc_middle::mir::measurement_static_symbol(
+            tcx,
+            provider,
+            MeasurementStaticKind::IrHash,
+        ),
+        triple: rustc_middle::mir::measurement_static_symbol(
+            tcx,
+            provider,
+            MeasurementStaticKind::Triple,
+        ),
         host,
     })
 }
 
+/// What one post-LTO module contributes to the hash of the priced program: its name and the
+/// key that determines its post-LTO contents (the ThinLTO cache key with the placement key, or
+/// the hash of its bitcode after fat LTO).
+#[derive(Clone, Debug, Encodable, Decodable)]
+pub struct ModuleIdentity {
+    pub module: String,
+    pub key: String,
+}
+
+#[derive(Clone, Encodable, Decodable)]
+pub struct ReportedProvider {
+    pub provider: String,
+    pub ir_hash: u128,
+    pub ir_hash_symbol: String,
+    pub triple_symbol: String,
+}
+
+/// The final artifact's measurement report: defined as data symbols after its LTO and written
+/// as `<artifact>.work.json`.
+#[derive(Clone, Encodable, Decodable)]
+pub struct MeasurementReport {
+    pub triple: String,
+    pub pointer_bits: u32,
+    pub providers: Vec<ReportedProvider>,
+}
+
+impl MeasurementReport {
+    pub fn new(placement: &MeasurementPlacement, mut identities: Vec<ModuleIdentity>) -> Self {
+        identities.sort_by(|a, b| a.module.cmp(&b.module));
+        let mut providers: Vec<_> = placement
+            .providers
+            .iter()
+            .map(|provider| ReportedProvider {
+                provider: provider.provider.clone(),
+                ir_hash: ir_hash(&provider.provider, &identities),
+                ir_hash_symbol: provider.ir_hash.clone(),
+                triple_symbol: provider.triple.clone(),
+            })
+            .collect();
+        providers.sort_by(|a, b| a.provider.cmp(&b.provider));
+        Self { triple: placement.triple.clone(), pointer_bits: placement.pointer_bits, providers }
+    }
+
+    pub fn json(&self) -> String {
+        let providers: Vec<_> = self
+            .providers
+            .iter()
+            .map(|provider| {
+                serde_json::json!({
+                    "provider": provider.provider,
+                    "triple": self.triple,
+                    "ir_hash": format!("{:032x}", provider.ir_hash),
+                })
+            })
+            .collect();
+        serde_json::to_string_pretty(&providers).expect("a report is valid JSON")
+    }
+}
+
+fn ir_hash(provider: &str, identities: &[ModuleIdentity]) -> u128 {
+    use rustc_data_structures::fingerprint::Fingerprint;
+    use rustc_data_structures::stable_hash::StableHasher;
+    let mut hasher = StableHasher::new();
+    provider.hash(&mut hasher);
+    for identity in identities {
+        identity.module.hash(&mut hasher);
+        identity.key.hash(&mut hasher);
+    }
+    let value: Fingerprint = hasher.finish();
+    u128::from_le_bytes(value.to_le_bytes())
+}

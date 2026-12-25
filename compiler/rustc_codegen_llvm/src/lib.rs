@@ -108,6 +108,9 @@ impl ExtraBackendMethods for LlvmCodegenBackend {
         }
         module_llvm
     }
+    fn codegen_measurement_report<'tcx>(&self, tcx: TyCtxt<'tcx>, module_name: &str) -> ModuleLlvm {
+        ModuleLlvm::new(tcx, module_name)
+    }
     fn compile_codegen_unit(
         &self,
         tcx: TyCtxt<'_>,
@@ -142,7 +145,7 @@ impl WriteBackendMethods for LlvmCodegenBackend {
         exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<FatLtoInput<Self>>,
-    ) -> Vec<CompiledModule> {
+    ) -> (Vec<CompiledModule>, Vec<rustc_codegen_ssa::measurement::ModuleIdentity>) {
         let back::lto::FatLtoModules { merged: mut module, pre_optimized } = back::lto::run_fat(
             cgcx,
             &sess.prof,
@@ -165,7 +168,12 @@ impl WriteBackendMethods for LlvmCodegenBackend {
             back::placement::MeasurementReach::of_modules(cgcx, &llmods).unwrap_or_else(|| {
                 back::write::llvm_err(dcx, crate::diagnostics::LlvmError::MeasurementReach)
             });
-        std::iter::once(module)
+        let identities = if cgcx.measurement_placement.providers.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once(&module).chain(&pre_optimized).map(back::placement::identity).collect()
+        };
+        let compiled = std::iter::once(module)
             .chain(pre_optimized)
             .map(|module| {
                 back::write::codegen(
@@ -177,7 +185,8 @@ impl WriteBackendMethods for LlvmCodegenBackend {
                     back::write::CodegenStage::PostLto(&reach),
                 )
             })
-            .collect()
+            .collect();
+        (compiled, identities)
     }
     fn run_thin_lto(
         cgcx: &CodegenContext,
@@ -186,7 +195,11 @@ impl WriteBackendMethods for LlvmCodegenBackend {
         exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<ThinLtoInput<Self>>,
-    ) -> (Vec<ThinModule<Self>>, Vec<WorkProduct>) {
+    ) -> (
+        Vec<ThinModule<Self>>,
+        Vec<WorkProduct>,
+        Vec<rustc_codegen_ssa::measurement::ModuleIdentity>,
+    ) {
         back::lto::run_thin(
             cgcx,
             prof,
@@ -229,6 +242,12 @@ impl WriteBackendMethods for LlvmCodegenBackend {
             config,
             back::write::CodegenStage::WithoutLto,
         )
+    }
+    fn define_measurement_report(
+        module: &ModuleLlvm,
+        report: &rustc_codegen_ssa::measurement::MeasurementReport,
+    ) {
+        back::placement::define_report(&module.llcx, module.llmod(), report)
     }
     fn serialize_module(module: Self::Module, is_thin: bool) -> Self::ModuleBuffer {
         back::lto::ModuleBuffer::new(module.llmod(), is_thin)

@@ -362,6 +362,14 @@ fn new_context<'gcc, 'tcx>(tcx: TyCtxt<'tcx>) -> Context<'gcc> {
 impl ExtraBackendMethods for GccCodegenBackend {
     type Module = GccContext;
 
+    fn codegen_measurement_report<'tcx>(
+        &self,
+        tcx: TyCtxt<'tcx>,
+        _module_name: &str,
+    ) -> Self::Module {
+        tcx.dcx().fatal("measurement reports need the LLVM codegen backend")
+    }
+
     fn codegen_allocator(
         &self,
         tcx: TyCtxt<'_>,
@@ -466,8 +474,17 @@ impl WriteBackendMethods for GccCodegenBackend {
         _exported_symbols_for_lto: &[String],
         each_linked_rlib_for_lto: &[PathBuf],
         modules: Vec<FatLtoInput<Self>>,
-    ) -> Vec<CompiledModule> {
-        vec![back::lto::run_fat(cgcx, &sess.prof, shared_emitter, each_linked_rlib_for_lto, modules)]
+    ) -> (Vec<CompiledModule>, Vec<rustc_codegen_ssa::measurement::ModuleIdentity>) {
+        (
+            vec![back::lto::run_fat(
+                cgcx,
+                &sess.prof,
+                shared_emitter,
+                each_linked_rlib_for_lto,
+                modules,
+            )],
+            Vec::new(),
+        )
     }
 
     fn run_thin_lto(
@@ -478,7 +495,18 @@ impl WriteBackendMethods for GccCodegenBackend {
         _exported_symbols_for_lto: &[String],
         _each_linked_rlib_for_lto: &[PathBuf],
         _modules: Vec<ThinLtoInput<Self>>,
-    ) -> (Vec<ThinModule<Self>>, Vec<WorkProduct>) {
+    ) -> (
+        Vec<ThinModule<Self>>,
+        Vec<WorkProduct>,
+        Vec<rustc_codegen_ssa::measurement::ModuleIdentity>,
+    ) {
+        unreachable!()
+    }
+
+    fn define_measurement_report(
+        _module: &Self::Module,
+        _report: &rustc_codegen_ssa::measurement::MeasurementReport,
+    ) {
         unreachable!()
     }
 

@@ -329,6 +329,7 @@ pub struct TargetConfig {
 pub struct CompiledModules {
     pub modules: Vec<CompiledModule>,
     pub allocator_module: Option<CompiledModule>,
+    pub measurement_report: Option<measurement::MeasurementReport>,
 }
 
 pub enum CodegenError {
