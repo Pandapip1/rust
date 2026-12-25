@@ -146,7 +146,7 @@ impl<'tcx, M: Machine<'tcx>> InterpCx<'tcx, M> {
 
             // Defined to do nothing. These are added by optimization passes, to avoid changing the
             // size of MIR constantly.
-            Nop => {}
+            LoopHeader | Nop => {}
 
             // Only used for temporary lifetime lints
             BackwardIncompatibleDropHint { .. } => {}

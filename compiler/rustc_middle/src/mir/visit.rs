@@ -494,6 +494,7 @@ macro_rules! make_mir_visitor {
                         );
                     }
                     StatementKind::ConstEvalCounter => {}
+                    StatementKind::LoopHeader => {}
                     StatementKind::Nop => {}
                 }
             }

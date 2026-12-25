@@ -260,7 +260,7 @@ fn check_statement<'tcx>(
         | StatementKind::AscribeUserType(..)
         | StatementKind::PlaceMention(..)
         | StatementKind::Coverage(..)
-        | StatementKind::ConstEvalCounter
+        | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
         | StatementKind::BackwardIncompatibleDropHint { .. }
         | StatementKind::Nop => Ok(()),
     }

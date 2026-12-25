@@ -192,6 +192,7 @@ impl<'tcx> Stable<'tcx> for mir::StatementKind<'tcx> {
                 crate::mir::StatementKind::Intrinsic(intrinstic.stable(tables, cx))
             }
             mir::StatementKind::ConstEvalCounter => crate::mir::StatementKind::ConstEvalCounter,
+            mir::StatementKind::LoopHeader => crate::mir::StatementKind::Nop,
             // BackwardIncompatibleDropHint has no semantics, so it is translated to Nop.
             mir::StatementKind::BackwardIncompatibleDropHint { .. } => {
                 crate::mir::StatementKind::Nop

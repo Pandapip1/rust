@@ -751,7 +751,7 @@ impl<'a, 'tcx> AssignmentResult<'a, 'tcx> {
                     | StatementKind::Nop
                     | StatementKind::FakeRead(_)
                     | StatementKind::PlaceMention(_)
-                    | StatementKind::ConstEvalCounter
+                    | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
                     | StatementKind::BackwardIncompatibleDropHint { .. }
                     | StatementKind::AscribeUserType(_, _) => (),
                 }

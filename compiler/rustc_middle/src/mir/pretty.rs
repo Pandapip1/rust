@@ -878,6 +878,7 @@ impl Debug for StatementKind<'_> {
             Coverage(ref kind) => write!(fmt, "Coverage::{kind:?}"),
             Intrinsic(ref intrinsic) => write!(fmt, "{intrinsic}"),
             ConstEvalCounter => write!(fmt, "ConstEvalCounter"),
+            LoopHeader => write!(fmt, "LoopHeader"),
             Nop => write!(fmt, "nop"),
             BackwardIncompatibleDropHint { ref place, reason: _ } => {
                 // For now, we don't record the reason because there is only one use case,

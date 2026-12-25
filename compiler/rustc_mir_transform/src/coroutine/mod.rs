@@ -1301,7 +1301,7 @@ impl<'tcx> Visitor<'tcx> for EnsureCoroutineFieldAssignmentsNeverAlias<'_> {
             | StatementKind::PlaceMention(..)
             | StatementKind::Coverage(..)
             | StatementKind::Intrinsic(..)
-            | StatementKind::ConstEvalCounter
+            | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
             | StatementKind::BackwardIncompatibleDropHint { .. }
             | StatementKind::Nop => {}
         }

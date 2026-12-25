@@ -115,7 +115,7 @@ impl<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>> FunctionCx<'a, 'tcx, Bx> {
             }
             mir::StatementKind::FakeRead(..)
             | mir::StatementKind::AscribeUserType(..)
-            | mir::StatementKind::ConstEvalCounter
+            | mir::StatementKind::ConstEvalCounter | mir::StatementKind::LoopHeader
             | mir::StatementKind::PlaceMention(..)
             | mir::StatementKind::BackwardIncompatibleDropHint { .. }
             | mir::StatementKind::Nop => {}

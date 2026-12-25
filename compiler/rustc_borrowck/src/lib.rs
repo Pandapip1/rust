@@ -859,7 +859,7 @@ impl<'a, 'tcx> ResultsVisitor<'tcx, Borrowck<'a, 'tcx>> for MirBorrowckCtxt<'a, 
             // Doesn't have any language semantics
             StatementKind::Coverage(..) => {}
             // These do not actually affect borrowck
-            StatementKind::ConstEvalCounter | StatementKind::StorageLive(..) => {}
+            StatementKind::ConstEvalCounter | StatementKind::LoopHeader | StatementKind::StorageLive(..) => {}
             // This does not affect borrowck
             StatementKind::BackwardIncompatibleDropHint {
                 place,

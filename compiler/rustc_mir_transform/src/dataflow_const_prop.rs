@@ -196,7 +196,7 @@ impl<'a, 'tcx> ConstAnalysis<'a, 'tcx> {
                     FlatSet::<Scalar>::BOTTOM,
                 );
             }
-            StatementKind::ConstEvalCounter
+            StatementKind::ConstEvalCounter | StatementKind::LoopHeader
             | StatementKind::Nop
             | StatementKind::FakeRead(..)
             | StatementKind::PlaceMention(..)

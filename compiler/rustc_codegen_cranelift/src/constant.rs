@@ -636,7 +636,7 @@ pub(crate) fn mir_operand_get_const_val<'tcx>(
                         | StatementKind::AscribeUserType(_, _)
                         | StatementKind::PlaceMention(..)
                         | StatementKind::Coverage(_)
-                        | StatementKind::ConstEvalCounter
+                        | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
                         | StatementKind::BackwardIncompatibleDropHint { .. }
                         | StatementKind::Nop => {}
                     }

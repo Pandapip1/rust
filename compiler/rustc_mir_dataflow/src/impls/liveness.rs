@@ -246,7 +246,7 @@ impl<'a> MaybeTransitiveLiveLocals<'a> {
             | StatementKind::PlaceMention(..)
             | StatementKind::Coverage(..)
             | StatementKind::Intrinsic(..)
-            | StatementKind::ConstEvalCounter
+            | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
             | StatementKind::BackwardIncompatibleDropHint { .. }
             | StatementKind::Nop => None,
         };

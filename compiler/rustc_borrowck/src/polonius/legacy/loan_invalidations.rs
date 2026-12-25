@@ -81,7 +81,7 @@ impl<'a, 'tcx> Visitor<'tcx> for LoanInvalidationsGenerator<'a, 'tcx> {
                     LocalMutationIsAllowed::Yes,
                 );
             }
-            StatementKind::ConstEvalCounter
+            StatementKind::ConstEvalCounter | StatementKind::LoopHeader
             | StatementKind::Nop
             | StatementKind::SetDiscriminant { .. } => {
                 bug!("Statement not allowed in this MIR phase")

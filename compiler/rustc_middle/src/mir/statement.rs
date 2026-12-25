@@ -60,6 +60,7 @@ impl<'tcx> StatementKind<'tcx> {
             StatementKind::Coverage(..) => "Coverage",
             StatementKind::Intrinsic(..) => "Intrinsic",
             StatementKind::ConstEvalCounter => "ConstEvalCounter",
+            StatementKind::LoopHeader => "LoopHeader",
             StatementKind::Nop => "Nop",
             StatementKind::BackwardIncompatibleDropHint { .. } => "BackwardIncompatibleDropHint",
         }

@@ -408,7 +408,7 @@ impl<'a, 'tcx> TOFinder<'a, 'tcx> {
             | StatementKind::AscribeUserType(..)
             | StatementKind::Coverage(..)
             | StatementKind::FakeRead(..)
-            | StatementKind::ConstEvalCounter
+            | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
             | StatementKind::PlaceMention(..)
             | StatementKind::BackwardIncompatibleDropHint { .. }
             | StatementKind::Nop => None,

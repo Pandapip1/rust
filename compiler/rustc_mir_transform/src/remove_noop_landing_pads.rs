@@ -87,7 +87,7 @@ impl RemoveNoopLandingPads {
                 | StatementKind::PlaceMention(..)
                 | StatementKind::AscribeUserType(..)
                 | StatementKind::Coverage(..)
-                | StatementKind::ConstEvalCounter
+                | StatementKind::ConstEvalCounter | StatementKind::LoopHeader
                 | StatementKind::BackwardIncompatibleDropHint { .. }
                 | StatementKind::Nop => {
                     // These are all noops in a landing pad

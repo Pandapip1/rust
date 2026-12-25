@@ -439,6 +439,10 @@ pub enum StatementKind<'tcx> {
     /// is a no-op.
     ConstEvalCounter,
 
+    /// Marks the header block of a source loop; the statement's scope is the loop's scope.
+    /// Codegen binds the physical loop headed by this block to the loop's measurement region.
+    LoopHeader,
+
     /// No-op. Useful for deleting instructions without affecting statement indices.
     Nop,
 

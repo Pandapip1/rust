@@ -238,7 +238,9 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 let loop_block = this.cfg.start_new_block();
 
                 // Start the loop.
-                this.cfg.goto(block, source_info, loop_block);
+                let entry = enclosing_scope.expect("every loop has its own source scope");
+                this.cfg.goto(block, SourceInfo { scope: entry, ..source_info }, loop_block);
+                this.cfg.push(loop_block, Statement::new(source_info, StatementKind::LoopHeader));
 
                 this.in_breakable_scope(Some(loop_block), destination, expr_span, move |this| {
                     // conduct the test, if necessary
@@ -302,7 +304,9 @@ impl<'a, 'tcx> Builder<'a, 'tcx> {
                 let loop_block = this.cfg.start_new_block();
 
                 // Start the loop.
-                this.cfg.goto(block, source_info, loop_block);
+                let entry = enclosing_scope.expect("every loop has its own source scope");
+                this.cfg.goto(block, SourceInfo { scope: entry, ..source_info }, loop_block);
+                this.cfg.push(loop_block, Statement::new(source_info, StatementKind::LoopHeader));
 
                 this.in_breakable_scope(Some(loop_block), destination, expr_span, |this| {
                     // Logic for `loop`.
