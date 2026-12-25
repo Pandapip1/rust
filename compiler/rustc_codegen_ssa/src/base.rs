@@ -23,6 +23,9 @@ use rustc_middle::middle::dependency_format::{Dependencies, Linkage};
 use rustc_middle::middle::exported_symbols::{self, SymbolExportKind};
 use rustc_middle::middle::lang_items;
 use rustc_middle::mir::interpret::{CTFE_ALLOC_SALT, ErrorHandled, Scalar};
+use rustc_middle::mir::measurement::{
+    CompilerFunction, compiler_instance_id, compiler_region_id, compiler_site_id, id,
+};
 use rustc_middle::mir::{BinOp, ConstValue};
 use rustc_middle::mono::{
     CodegenUnit, CodegenUnitNameBuilder, MeasurementRead, MonoItem, MonoItemPartitions,
@@ -570,6 +573,18 @@ pub fn maybe_create_entry_wrapper<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
 
         let llbb = Bx::append_block(cx, llfn, "top");
         let mut bx = Bx::build(cx, llbb);
+        let entry = CompilerFunction::EntryWrapper;
+        let entry_id = id(compiler_instance_id(cx.tcx(), entry));
+        let records = cx.measurement_records(&[MeasurementRecord {
+            instance: entry_id,
+            region: id(compiler_region_id(cx.tcx(), entry)),
+            context: &[],
+            point: &[],
+        }]);
+        let start_call = MeasurementFrame { instance: entry_id, site: id(compiler_site_id(cx.tcx(), entry, 0)) };
+        let call_sites = cx.measurement_call_site(&[start_call], &[]);
+        bx.set_measurement_origin(records, Some(call_sites));
+        cx.set_entry_measurement_origin(Some(records));
 
         bx.insert_reference_to_gdb_debug_scripts_section_global();
 
@@ -609,6 +624,7 @@ pub fn maybe_create_entry_wrapper<'a, 'tcx, Bx: BuilderMethods<'a, 'tcx>>(
             let cast = bx.intcast(result, cx.type_int(), true);
             bx.ret(cast);
         }
+        cx.set_entry_measurement_origin(None);
 
         llfn
     }

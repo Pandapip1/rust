@@ -33,11 +33,21 @@ pub enum Site {
     Terminate(UnwindTerminateReason),
 }
 
+/// A function codegen introduces without a Rust instance.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, StableHash)]
+pub enum CompilerFunction {
+    /// The C `main` that calls the Rust entry point.
+    EntryWrapper,
+}
+
 #[derive(StableHash)]
 enum Identity<'tcx> {
     Instance(Instance<'tcx>),
     Region(Instance<'tcx>, Region),
     Site(Instance<'tcx>, Site),
+    CompilerInstance(CompilerFunction),
+    CompilerRegion(CompilerFunction),
+    CompilerSite(CompilerFunction, u32),
 }
 
 impl Identity<'_> {
@@ -60,6 +70,19 @@ pub fn region_id<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, region: Regi
 
 pub fn site_id<'tcx>(tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, site: Site) -> Fingerprint {
     Identity::Site(instance, site).fingerprint(tcx)
+}
+
+pub fn compiler_instance_id(tcx: TyCtxt<'_>, function: CompilerFunction) -> Fingerprint {
+    Identity::CompilerInstance(function).fingerprint(tcx)
+}
+
+pub fn compiler_region_id(tcx: TyCtxt<'_>, function: CompilerFunction) -> Fingerprint {
+    Identity::CompilerRegion(function).fingerprint(tcx)
+}
+
+/// The `index`th call a compiler-introduced function makes.
+pub fn compiler_site_id(tcx: TyCtxt<'_>, function: CompilerFunction, index: u32) -> Fingerprint {
+    Identity::CompilerSite(function, index).fingerprint(tcx)
 }
 
 /// The 128-bit value of an identity, as LLVM metadata and the measurement tools carry it.
