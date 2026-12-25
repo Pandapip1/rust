@@ -2407,6 +2407,17 @@ rustc_queries! {
         separate_provide_extern
     }
 
+    /// Every loop marker on an event path of a block-cost provider the artifact links, in the
+    /// order of the walk from the roots.
+    query measurement_loop_regions(_: ()) -> &'tcx [crate::middle::measurement::LoopRegion] {
+        desc { "collecting the loop regions of the measurement roots" }
+    }
+
+    query measurement_min_iterations(_: CrateNum) -> &'tcx [(DefId, Symbol)] {
+        desc { "fetching the least-iteration statics a crate declares for its measurement providers" }
+        separate_provide_extern
+    }
+
     query crate_has_measurement_stages(_: CrateNum) -> bool {
         desc { "checking whether a crate carries G2 measurement stages" }
         separate_provide_extern

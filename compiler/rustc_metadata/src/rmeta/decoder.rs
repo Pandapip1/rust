@@ -1513,6 +1513,13 @@ impl CrateMetadata {
         self.root.measurement_accumulators.decode((self, tcx))
     }
 
+    fn get_measurement_min_iterations(
+        &self,
+        tcx: TyCtxt<'_>,
+    ) -> impl Iterator<Item = (DefId, Symbol)> {
+        self.root.measurement_min_iterations.decode((self, tcx))
+    }
+
     /// Decodes all traits in the crate (for rustdoc and rustc diagnostics).
     fn get_traits(&self, tcx: TyCtxt<'_>) -> impl Iterator<Item = DefId> {
         self.root.traits.decode((self, tcx)).map(move |index| self.local_def_id(index))

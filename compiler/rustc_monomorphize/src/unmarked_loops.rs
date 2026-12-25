@@ -1,12 +1,14 @@
 use rustc_abi::{BackendRepr, Primitive, Reg, RegKind, Size};
-use rustc_data_structures::fx::{FxHashSet, FxIndexMap};
+use rustc_data_structures::fingerprint::Fingerprint;
+use rustc_data_structures::fx::{FxHashSet, FxIndexMap, FxIndexSet};
 use rustc_errors::{Diag, E0807, struct_span_code_err};
 use rustc_hir::attrs::MeasurementProviderKind;
 use rustc_hir::attrs::lang_items::LangItem;
 use rustc_hir::def_id::DefId;
 use rustc_hir::find_attr;
 use rustc_middle::bug;
-use rustc_middle::middle::measurement::is_workspace_crate;
+use rustc_middle::middle::measurement::{LoopRegion, is_workspace_crate};
+use rustc_middle::mir::measurement::{instance_id, region_id};
 use rustc_middle::mir::interpret::{AllocId, GlobalAlloc, Scalar};
 use rustc_middle::mir::measurement::Region;
 use rustc_middle::mir::visit::Visitor as MirVisitor;
@@ -629,6 +631,47 @@ fn roots_by_provider<'tcx>(
         }
     }
     roots
+}
+
+pub(crate) fn measurement_loop_regions<'tcx>(
+    tcx: TyCtxt<'tcx>,
+    (): (),
+) -> &'tcx [LoopRegion] {
+    let links =
+        tcx.crate_types().iter().any(|ty| !matches!(ty, CrateType::Rlib | CrateType::ProcMacro));
+    if !links {
+        return &[];
+    }
+    let strategy = if tcx.sess.link_dead_code() {
+        MonoItemCollectionStrategy::Eager
+    } else {
+        MonoItemCollectionStrategy::Lazy
+    };
+    let id = |fingerprint: Fingerprint| u128::from_le_bytes(fingerprint.to_le_bytes());
+    let program = Program::collect(tcx, strategy);
+    let mut regions = FxIndexSet::default();
+    for (provider, roots) in roots_by_provider(tcx, &program) {
+        let ty::Adt(adt, _) = provider.kind() else { continue };
+        let reach = Reach::walk(tcx, &program, &roots);
+        for &node in reach.parents.keys() {
+            let Node::Instance(instance) = node else { continue };
+            let Ok(declarations) = tcx.measurement_declarations(instance) else { continue };
+            for declaration in declarations {
+                let Some((name, _)) = declaration.key.region else { continue };
+                if declaration.key.provider != provider {
+                    continue;
+                }
+                let target = declaration.key.target;
+                regions.insert(LoopRegion {
+                    provider: adt.did(),
+                    name,
+                    instance: id(instance_id(tcx, target)),
+                    region: id(region_id(tcx, target, declaration.region)),
+                });
+            }
+        }
+    }
+    tcx.arena.alloc_from_iter(regions)
 }
 
 pub(crate) fn check_unmarked_loops(tcx: TyCtxt<'_>, strategy: MonoItemCollectionStrategy) {

@@ -653,6 +653,8 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
 
         let measurement_accumulators =
             stat!("measurement-accumulators", || self.encode_measurement_accumulators());
+        let measurement_min_iterations =
+            stat!("measurement-min-iterations", || self.encode_measurement_min_iterations());
 
         // Encode the def IDs of impls, for coherence checking.
         let impls = stat!("impls", || self.encode_impls());
@@ -774,6 +776,7 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
                 denied_partial_mitigations,
                 traits,
                 measurement_accumulators,
+                measurement_min_iterations,
                 impls,
                 incoherent_impls,
                 exportable_items,
@@ -2208,6 +2211,11 @@ impl<'a, 'tcx> EncodeContext<'a, 'tcx> {
     fn encode_measurement_accumulators(&mut self) -> LazyArray<DefId> {
         empty_proc_macro!(self);
         self.lazy_array(self.tcx.measurement_accumulators(LOCAL_CRATE).iter().copied())
+    }
+
+    fn encode_measurement_min_iterations(&mut self) -> LazyArray<(DefId, Symbol)> {
+        empty_proc_macro!(self);
+        self.lazy_array(self.tcx.measurement_min_iterations(LOCAL_CRATE).iter().copied())
     }
 
     /// Encodes an index, mapping each trait to its (local) implementations.

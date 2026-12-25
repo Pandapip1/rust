@@ -50,10 +50,20 @@ pub struct FunctionCosts {
     pub origins: Vec<Vec<BTreeSet<(u128, u128)>>>,
 }
 
-#[derive(Debug, Encodable, Decodable)]
+#[derive(Clone, Debug, Encodable, Decodable)]
 pub struct InstructionCosts {
     pub numerators: [Option<i64>; 4],
     pub denominator: NonZeroU64,
+}
+
+/// A loop marker `#[measure(P, name = ..)]` on an event path of a block-cost provider: the
+/// (instance, region) ids its instructions carry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, StableHash)]
+pub struct LoopRegion {
+    pub provider: DefId,
+    pub name: Symbol,
+    pub instance: u128,
+    pub region: u128,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, StableHash)]

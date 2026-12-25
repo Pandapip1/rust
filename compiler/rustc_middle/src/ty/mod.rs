@@ -2517,6 +2517,16 @@ pub fn provide(providers: &mut Providers) {
                     .map(|statik| statik.provider),
             )
         },
+        measurement_min_iterations: |tcx, crate::query::LocalCrate| {
+            tcx.arena.alloc_from_iter(tcx.resolutions(()).measurement_statics.values().filter_map(
+                |statik| match statik.kind {
+                    crate::middle::measurement::MeasurementStaticKind::MinIteration(name) => {
+                        Some((statik.provider, name))
+                    }
+                    _ => None,
+                },
+            ))
+        },
         vtable_allocation: vtable::vtable_allocation_provider,
         ..*providers
     };

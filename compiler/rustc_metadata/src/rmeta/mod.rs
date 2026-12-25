@@ -278,6 +278,7 @@ pub(crate) struct CrateRoot {
     foreign_modules: LazyArray<ForeignModule>,
     traits: LazyArray<DefIndex>,
     measurement_accumulators: LazyArray<DefId>,
+    measurement_min_iterations: LazyArray<(DefId, Symbol)>,
     impls: LazyArray<TraitImpls>,
     incoherent_impls: LazyArray<IncoherentImpls>,
     interpret_alloc_index: LazyArray<u64>,
