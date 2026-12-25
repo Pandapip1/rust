@@ -510,6 +510,12 @@ impl WriteBackendMethods for GccCodegenBackend {
         unreachable!()
     }
 
+    fn solve_measurement(
+        _request: &rustc_codegen_ssa::measurement::SolveRequest<'_>,
+    ) -> Result<rustc_codegen_ssa::measurement::MeasurementSolution, String> {
+        unreachable!()
+    }
+
     fn optimize(
         _cgcx: &CodegenContext,
         _prof: &SelfProfilerRef,

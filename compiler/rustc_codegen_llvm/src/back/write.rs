@@ -1026,6 +1026,7 @@ pub(crate) fn codegen(
     let dcx = dcx.handle();
 
     let mut measured = Vec::new();
+    let mut measurement = None;
     {
         let llmod = module.module_llvm.llmod();
         let llcx = &*module.module_llvm.llcx;
@@ -1039,8 +1040,18 @@ pub(crate) fn codegen(
         );
 
         if let CodegenStage::PostLto(reach) = stage {
-            measured = super::placement::place(cgcx, llmod, reach)
+            let placed = super::placement::place(cgcx, llmod, reach)
                 .unwrap_or_else(|error| dcx.fatal(error));
+            measured = placed.named;
+            if !cgcx.measurement_placement.providers.is_empty() {
+                measurement = Some(write_measurement_files(
+                    cgcx,
+                    dcx,
+                    &module.name,
+                    &placed.data,
+                    &placed.summary,
+                ));
+            }
         }
 
         if cgcx.msvc_imps_needed {
@@ -1231,7 +1242,29 @@ pub(crate) fn codegen(
         &cgcx.output_filenames,
     );
     compiled.measured = measured;
+    compiled.measurement = measurement;
     compiled
+}
+
+/// Leaves a post-LTO module's priced summary and measurement data for the join.
+fn write_measurement_files(
+    cgcx: &CodegenContext,
+    dcx: DiagCtxtHandle<'_>,
+    module: &str,
+    data: &rustc_codegen_ssa::measurement::ModuleMeasurementData,
+    summary: &[u8],
+) -> rustc_codegen_ssa::measurement::ModuleMeasurementFiles {
+    let summary_path = cgcx.output_filenames.temp_path_ext_for_cgu("measurement.bc", module);
+    let data_path = cgcx.output_filenames.temp_path_ext_for_cgu("measurement.json", module);
+    for (path, bytes) in [(&summary_path, summary), (&data_path, data.to_json().as_bytes())] {
+        if let Err(error) = fs::write(path, bytes) {
+            dcx.fatal(format!("writing the measurement file {}: {error}", path.display()));
+        }
+    }
+    rustc_codegen_ssa::measurement::ModuleMeasurementFiles {
+        summary: summary_path,
+        data: data_path,
+    }
 }
 
 fn create_section_with_flags_asm(section_name: &str, section_flags: &str, data: &[u8]) -> Vec<u8> {

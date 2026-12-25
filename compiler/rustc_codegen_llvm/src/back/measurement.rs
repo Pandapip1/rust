@@ -142,6 +142,47 @@ pub(crate) fn function_costs(
     Ok(FunctionCosts { module_index, symbol, blocks: capture.blocks, origins })
 }
 
+/// The cost class of every instruction of each block of `function`: classes number from 0 in the
+/// order they first appear in the block, and a block of one class is priced as a whole.
+pub(crate) fn cost_classes(function: &llvm::Value) -> Result<Vec<Vec<usize>>, String> {
+    struct Capture {
+        blocks: Vec<Vec<usize>>,
+        error: Option<String>,
+    }
+
+    unsafe extern "C" fn record(context: *mut c_void, block: usize, class: usize, instruction: usize) {
+        let capture = unsafe { &mut *context.cast::<Capture>() };
+        match capture.blocks.get_mut(block) {
+            Some(classes) if classes.len() == instruction => classes.push(class),
+            Some(classes) => {
+                capture.error = Some(format!(
+                    "LLVM returned instruction {instruction} of block {block} after {} instructions",
+                    classes.len()
+                ))
+            }
+            None => capture.error = Some(format!("LLVM returned missing block index {block}")),
+        }
+    }
+
+    let count = unsafe { llvm::LLVMCountBasicBlocks(function) } as usize;
+    let mut capture = Capture { blocks: vec![Vec::new(); count], error: None };
+    let status = unsafe {
+        llvm::LLVMRustVisitMeasurementCostClasses(function, (&raw mut capture).cast(), record)
+    };
+    let symbol = llvm::get_value_name(function);
+    if status.into_result().is_err() {
+        return Err(format!(
+            "cost classes of {}: {}",
+            String::from_utf8_lossy(&symbol),
+            llvm::last_error().unwrap_or_else(|| "LLVM returned failure without a message".into()),
+        ));
+    }
+    match capture.error {
+        Some(cause) => Err(format!("cost classes of {}: {cause}", String::from_utf8_lossy(&symbol))),
+        None => Ok(capture.blocks),
+    }
+}
+
 fn module_identifier(module: &llvm::Module) -> &[u8] {
     let mut len = 0;
     let data = unsafe { llvm::LLVMGetModuleIdentifier(module, &mut len) };

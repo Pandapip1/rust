@@ -249,6 +249,11 @@ impl WriteBackendMethods for LlvmCodegenBackend {
     ) {
         back::placement::define_report(&module.llcx, module.llmod(), report)
     }
+    fn solve_measurement(
+        request: &rustc_codegen_ssa::measurement::SolveRequest<'_>,
+    ) -> Result<rustc_codegen_ssa::measurement::MeasurementSolution, String> {
+        back::placement::solve(request)
+    }
     fn serialize_module(module: Self::Module, is_thin: bool) -> Self::ModuleBuffer {
         back::lto::ModuleBuffer::new(module.llmod(), is_thin)
     }

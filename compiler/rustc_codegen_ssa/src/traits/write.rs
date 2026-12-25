@@ -11,7 +11,7 @@ use crate::back::lto::ThinModule;
 use crate::back::write::{
     CodegenContext, FatLtoInput, ModuleConfig, SharedEmitter, TargetMachineFactoryFn, ThinLtoInput,
 };
-use crate::measurement::{MeasurementReport, ModuleIdentity};
+use crate::measurement::{MeasurementReport, MeasurementSolution, ModuleIdentity, SolveRequest};
 use crate::{CompiledModule, ModuleCodegen};
 
 pub trait WriteBackendMethods: Clone + 'static {
@@ -80,6 +80,9 @@ pub trait WriteBackendMethods: Clone + 'static {
     ) -> CompiledModule;
     /// Defines the data symbols of the final artifact's measurement report in its report module.
     fn define_measurement_report(module: &Self::Module, report: &MeasurementReport);
+    /// Solves the priced graphs of every post-LTO module: the least iteration cost of each
+    /// requested region and the roots that reach each function.
+    fn solve_measurement(request: &SolveRequest<'_>) -> Result<MeasurementSolution, String>;
     fn serialize_module(module: Self::Module, is_thin: bool) -> Self::ModuleBuffer;
 }
 

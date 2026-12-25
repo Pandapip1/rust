@@ -119,6 +119,7 @@ impl<M> ModuleCodegen<M> {
             llvm_ir,
             links_from_incr_cache: Vec::new(),
             measured: Vec::new(),
+            measurement: None,
         }
     }
 }
@@ -137,6 +138,9 @@ pub struct CompiledModule {
     /// The functions of this module a measurement root reaches, named by the worker that placed
     /// their adds. Empty for a module that was not built in this session.
     pub measured: Vec<measurement::NamedFunction>,
+    /// The priced summary and measurement data of a post-LTO module of an artifact with
+    /// providers, kept in the work product for the join.
+    pub measurement: Option<measurement::ModuleMeasurementFiles>,
 }
 
 impl CompiledModule {

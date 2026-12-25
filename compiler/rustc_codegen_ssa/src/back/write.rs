@@ -35,6 +35,7 @@ use tracing::debug;
 use crate::back::link::ensure_removed;
 use crate::back::lto::{self, SerializedModule, check_lto_allowed};
 use crate::diagnostics::ErrorCreatingRemarkDir;
+use crate::measurement::{ModuleMeasurementData, SolveRequest};
 use crate::traits::*;
 use crate::{
     CachedModuleCodegen, CompiledModule, CompiledModules, CrateInfo, ModuleCodegen, ModuleKind,
@@ -520,6 +521,10 @@ fn copy_all_cgu_workproducts_to_incr_comp_cache_dir(
         if let Some(path) = &module.bytecode {
             files.push((OutputType::Bitcode.extension(), path.as_path()));
         }
+        if let Some(measurement) = &module.measurement {
+            files.push(("measurement.bc", measurement.summary.as_path()));
+            files.push(("measurement.json", measurement.data.as_path()));
+        }
         if let Some((id, product)) = copy_cgu_workproduct_to_incr_comp_cache_dir(
             sess,
             incr_comp_session.unwrap(),
@@ -984,6 +989,27 @@ fn execute_copy_from_cache_work_item(
     if should_emit_obj && object.is_none() {
         dcx.emit_fatal(diagnostics::NoSavedObjectFile { cgu_name: &module.name })
     }
+    let measurement = (!cgcx.measurement_placement.providers.is_empty()).then(|| {
+        let mut load = |extension: &str| {
+            let saved = module.source.saved_files.get(extension).unwrap_or_else(|| {
+                dcx.fatal(format!(
+                    "the saved module `{}` has no `{extension}` measurement file",
+                    module.name
+                ))
+            });
+            let path = cgcx.output_filenames.temp_path_ext_for_cgu(extension, &module.name);
+            load_from_incr_comp_dir(path, saved).unwrap_or_else(|| {
+                dcx.fatal(format!(
+                    "copying the `{extension}` measurement file of the saved module `{}`",
+                    module.name
+                ))
+            })
+        };
+        crate::measurement::ModuleMeasurementFiles {
+            summary: load("measurement.bc"),
+            data: load("measurement.json"),
+        }
+    });
 
     CompiledModule {
         links_from_incr_cache,
@@ -996,6 +1022,7 @@ fn execute_copy_from_cache_work_item(
         assembly,
         llvm_ir,
         measured: Vec::new(),
+        measurement,
     }
 }
 
@@ -1193,9 +1220,45 @@ fn codegen_measurement_report<B: WriteBackendMethods>(
     modules: &[CompiledModule],
 ) -> (Option<CompiledModule>, Option<MeasurementReport>) {
     let Some(module) = module else { return (None, None) };
+    let dcx = DiagCtxt::new(Box::new(shared_emitter.clone()));
+    let dcx = dcx.handle();
     let named: Vec<_> =
         modules.iter().map(|module| (module.name.as_str(), module.measured.as_slice())).collect();
-    let report = MeasurementReport::new(&cgcx.measurement_placement, identities, &named);
+    let measured: Vec<_> = modules
+        .iter()
+        .filter_map(|module| module.measurement.as_ref().map(|files| (module.name.as_str(), files)))
+        .collect();
+    let data: Vec<ModuleMeasurementData> = measured
+        .iter()
+        .map(|&(name, files)| {
+            let text = fs::read_to_string(&files.data).map_err(|error| {
+                format!("reading the measurement data of `{name}` from {}: {error}", files.data.display())
+            })?;
+            ModuleMeasurementData::from_json(&text)
+                .map_err(|error| format!("the measurement data of `{name}`: {error}"))
+        })
+        .collect::<Result<_, String>>()
+        .unwrap_or_else(|error| dcx.fatal(error));
+    let regions = cgcx.measurement_placement.solve_regions();
+    let mut exported: Vec<u64> =
+        data.iter().flat_map(|module| module.exported.iter().copied()).collect();
+    exported.sort_unstable();
+    exported.dedup();
+    let request = SolveRequest {
+        modules: measured.iter().map(|&(name, files)| (name, files.summary.as_path())).collect(),
+        regions: &regions,
+        exported: &exported,
+    };
+    let solution = B::solve_measurement(&request).unwrap_or_else(|error| dcx.fatal(error));
+    let report = MeasurementReport::new(
+        &cgcx.measurement_placement,
+        identities,
+        &named,
+        &data,
+        &regions,
+        &solution,
+    )
+    .unwrap_or_else(|error| dcx.fatal(error));
     B::define_measurement_report(&module.module_llvm, &report);
     let compiled = B::codegen(cgcx, prof, shared_emitter, module, &cgcx.module_config);
     (Some(compiled), Some(report))

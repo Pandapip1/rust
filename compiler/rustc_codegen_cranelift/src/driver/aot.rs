@@ -171,6 +171,7 @@ fn emit_module(
         llvm_ir: None,
         links_from_incr_cache: Vec::new(),
         measured: Vec::new(),
+        measurement: None,
     })
 }
 
