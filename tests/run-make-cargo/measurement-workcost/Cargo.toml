@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = ["provider", "consumer"]
+
+[profile.release]
+lto = "thin"
