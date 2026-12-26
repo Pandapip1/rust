@@ -455,6 +455,7 @@ macro_rules! common_visitor_and_walkers {
             MacCallStmt,
             MacStmtStyle,
             MatchKind,
+            MeasurementAttr,
             MethodCall,
             ModKind,
             ModSpans,
